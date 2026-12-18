@@ -1,0 +1,122 @@
+# shellcheck shell=bash
+# ---------------------------------------------------------------------------
+# Tailscale: private access to apps that stay closed to the internet
+#
+# Apps keep listening on 127.0.0.1. "tailscale serve" forwards a port from the
+# server's Tailscale address to them, so only devices in your own tailnet get in.
+# The connection is encrypted by Tailscale, also for plain http:// addresses.
+# ---------------------------------------------------------------------------
+ts_json()  { tailscale status --json 2>/dev/null; }
+ts_state()  { ts_json | jq -r '.BackendState // empty'; }
+ts_online() { have tailscale && [[ $(ts_state) == Running ]]; }
+# NoState and Starting mean "logged in, still connecting": after a boot, or while
+# Tailscale cannot be reached. Logging in again would only hang, so wait a little.
+ts_wait() {
+  local i
+  for i in {1..15}; do
+    case $(ts_state) in Running) return 0 ;; NoState|Starting|"") sleep 1 ;; *) return 1 ;; esac
+  done; return 2
+}
+ts_ip()    { tailscale ip -4 2>/dev/null | head -n 1; }
+ts_name()  { ts_json | jq -r '.Self.DNSName // "" | rtrimstr(".")'; }
+ts_shared() { tailscale serve status --json 2>/dev/null | jq -r '.TCP // {} | to_entries[] | select(.value.TCPForward) | .key + " " + (.value.TCPForward | sub(".*:"; ""))'; }  # "PORT TARGETPORT"
+ts_is_shared() { ts_shared | awk '{ print $1 }' | match -x "$1"; }
+ts_url()   { local n; n=$(ts_name); printf 'http://%s:%s' "${n:-$(ts_ip)}" "$1"; }
+ts_key_days() { # days until this server must log in again; empty if never
+  local e; e=$(ts_json | jq -r '.Self.KeyExpiry // empty')
+  [[ -n $e ]] && echo $(( ($(date -d "$e" +%s) - EPOCHSECONDS) / 86400 ))
+}
+ts_used_by_me() { ss -Htn state established "( sport = :$(sshd_value port) )" 2>/dev/null | awk '{ print $4 }' | match -E '^\[?(::ffff:)?(100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|fd7a:115c:a1e0:)'; }
+
+do_install_tailscale() {
+  local c; c=$(os_value VERSION_CODENAME)
+  apt_install curl jq || return 1
+  curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/$c.noarmor.gpg" -o /usr/share/keyrings/tailscale-archive-keyring.gpg &&
+    curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/$c.tailscale-keyring.list" -o /etc/apt/sources.list.d/tailscale.list ||
+    { err "Tailscale has no packages for $c"; return 1; }
+  chmod 644 /usr/share/keyrings/tailscale-archive-keyring.gpg
+  apt_install tailscale && systemctl enable --now tailscaled
+}
+do_ts_login() { # [auth key]
+  local f rc
+  if [[ -n ${1:-} ]]; then
+    f=$(mktemp) && printf '%s' "$1" >"$f"
+    tailscale up --auth-key="file:$f" --timeout=60s; rc=$?; rm -f "${f:?}"
+  else
+    echo "Open the link below in your browser and approve this server."; echo "Press Ctrl+C to cancel."; echo
+    tailscale up; rc=$?
+  fi
+  (( rc == 0 )) && ts_online && info "Connected as $(ts_name), address $(ts_ip)"
+}
+do_ts_share() { # port
+  tailscale serve --bg --tcp="$1" "tcp://127.0.0.1:$1" >/dev/null || return 1
+  ts_is_shared "$1" && info "Open it from a device in your tailnet: $(ts_url "$1")"
+}
+do_ts_unshare() { tailscale serve --tcp="$1" off && ! ts_is_shared "$1"; }
+# Public Nginx sites that lead to the same local port
+sites_for_port() {
+  local d; for d in $(list_sites); do
+    [[ $(conf_get "$SITES_DIR/$d.conf" TARGET) =~ ^https?://(127\.0\.0\.1|localhost):$1$ && $(conf_get "$SITES_DIR/$d.conf" ENABLED yes) == yes ]] && echo "$d"
+  done; return 0
+}
+need_tailscale() {
+  if ! have tailscale; then
+    ui_yesno "Tailscale" "Tailscale is not installed. Install it now?\n\nYou need a free account at tailscale.com, and the Tailscale app on your own computer or phone." yes && run_screen "Install Tailscale" do_install_tailscale || return 1
+  fi
+  ts_wait; case $? in
+    0) return 0 ;;
+    1) wizard_ts_login ;;
+    *) ui_msg "Tailscale" "This server is set up for Tailscale but cannot connect right now.\n\nIt keeps trying by itself. Check the internet connection, then try again."; return 1 ;;
+  esac
+}
+wizard_ts_login() {
+  local m k=""
+  m=$(ui_menu "Connect to Tailscale" "How do you want to log in?" browser "Open a link in my browser" key "Use an auth key") || return 1
+  if [[ $m == key ]]; then
+    k=$(ui_password "Auth key" "Paste the key (starts with tskey-auth-).\nCreate one at login.tailscale.com > Settings > Keys:") || return 1
+    [[ $k =~ ^[A-Za-z0-9_-]{10,}$ ]] || { ui_msg "Invalid" "That is not an auth key."; return 1; }
+  fi
+  run_screen "Connect to Tailscale" do_ts_login "$k" || return 1
+  [[ -z $(ts_key_days) ]] || ui_msg "One more step" "This server's login expires in $(ts_key_days) days, and private access stops then.\n\nTo prevent that: login.tailscale.com > Machines > $(hostname) > ... > Disable key expiry."
+}
+wizard_ts_share() { # port
+  local s d
+  ts_is_shared "$1" || run_screen "Share port $1 in your tailnet" do_ts_share "$1" || return 1
+  s=$(sites_for_port "$1" | paste -sd' ')
+  if [[ -n $s ]] && ui_yesno "Hide it from the internet" "This app is still public at: $s\n\nSwitch the public site off, so that it opens only through Tailscale?" yes; then
+    for d in $s; do run_screen "Switch off $d" update_site "$d" ENABLED no; done
+  fi
+  ui_msg "Private address" "Open it on a device where Tailscale is connected:\n\n  $(ts_url "$1")\n  http://$(ts_ip):$1\n\nhttp is fine here: Tailscale encrypts the connection.\nEveryone in your tailnet can open it, unless your access rules say otherwise."
+}
+ts_report() {
+  local p t d
+  echo "Name:     $(ts_name)"; echo "Address:  $(ts_ip)"
+  d=$(ts_key_days); if [[ -n $d ]]; then echo "Login:    expires in $d days"; else echo "Login:    does not expire"; fi
+  echo; echo "Private apps:"
+  while read -r p t; do echo "  $(ts_url "$p")  ->  127.0.0.1:$t  $(docker_ports | awk -v p="$t" '$2 == p { print $4; exit }')"; done < <(ts_shared)
+  echo; echo "Devices:"; tailscale status
+}
+menu_tailscale() {
+  local c p
+  need_tailscale || return
+  while c=$(ui_menu "Tailscale" "$(ts_online && echo "Connected as $(ts_name)" || echo "NOT CONNECTED")" \
+      status "Status, private apps and devices" share "Open an app privately" unshare "Stop sharing an app" \
+      login "Connect or log in again" down "Disconnect this server" update "Update Tailscale"); do
+    case $c in
+      login) wizard_ts_login; continue ;;
+      update) run_screen "Update Tailscale" apt_install tailscale; continue ;;
+    esac
+    ts_online || { ui_msg "Tailscale" "This server is not connected. Use 'Connect or log in again'."; continue; }
+    case $c in
+      status) ts_report | ui_text "Tailscale" ;;
+      share)
+        p=$({ docker_ports | awk '$3 == "tcp" && !s[$2]++ { print $2 "\tcontainer " $4 }'; printf 'other\tEnter a port of this server\n'; } | ui_pick "Open privately" "Which app should be reachable through Tailscale?") || continue
+        [[ $p == other ]] && { p=$(ui_input "Port" "Port on 127.0.0.1:") || continue; }
+        if valid_port "$p" && port_in_use "$p"; then wizard_ts_share "$p"; else ui_msg "Invalid" "Nothing is listening on port $p."; fi ;;
+      unshare) p=$(ts_shared | awk '{ print $1 "\t-> 127.0.0.1:" $2 }' | ui_pick "Private apps" "Stop sharing which port? The app itself keeps running.") && run_screen "Stop sharing port $p" do_ts_unshare "$p" ;;
+      down)
+        ts_used_by_me && { ui_msg "Refused" "Someone is logged in over SSH through Tailscale right now, possibly you. Log in through the normal address first."; continue; }
+        ui_yesno "Disconnect" "Private apps cannot be opened until you connect again. Continue?" && run_screen "Disconnect Tailscale" tailscale down ;;
+    esac
+  done
+}
