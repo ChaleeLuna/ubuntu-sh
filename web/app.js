@@ -257,7 +257,7 @@ async function render(first) {
     const stale = Date.now() / 1000 - s.generated > 180;
     $("#live").classList.toggle("stale", stale);
     $("#live").title = stale ? "Data is not being updated" : "Data is current";
-    $("#updated").textContent = "Updated " + ago(s.generated);
+    $("#fresh").textContent = "updated " + ago(s.generated);
   }
 }
 function go() {
