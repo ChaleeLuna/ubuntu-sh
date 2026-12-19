@@ -115,7 +115,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
 .ring-cpu .ring-arc { stroke: var(--cpu); } .ring-mem .ring-arc { stroke: var(--mem); }
 .ring-disk .ring-arc { stroke: var(--disk); } .ring-swap .ring-arc { stroke: var(--swap); }
 .ring.warn .ring-arc { stroke: var(--warn); } .ring.bad .ring-arc { stroke: var(--bad); }
-.ring-value { position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.7rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.ring-value { position: absolute; inset: 0; display: flex; align-items: baseline; justify-content: center; padding-top: 38%; line-height: 1; gap: 1px; font-size: 1.7rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 .ring-value small { font-size: .9rem; font-weight: 600; color: var(--text-2); }
 .ring-detail { font-size: .8rem; color: var(--text-2); font-variant-numeric: tabular-nums; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -163,7 +163,8 @@ td.time { white-space: nowrap; width: 1%; color: var(--text-2); font-variant-num
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .top { padding: 12px 16px; }
   .nav { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); top: auto; margin: 0; z-index: 6;
-    flex-direction: row; justify-content: space-between; gap: 0; padding: 6px; border-radius: 26px; background: var(--surface-strong); border-color: var(--border-strong);
+    flex-direction: row; justify-content: space-between; gap: 0; padding: 6px; border-radius: 26px; border-color: var(--border-strong);
+    background: rgb(255 255 255 / .96);    /* nearly solid: page content must not show through the bar */
     box-shadow: 0 10px 30px rgba(40, 50, 100, .18); }
   .nav a { flex: 1 1 0; flex-direction: column; gap: 2px; padding: 7px 0; font-size: .62rem; border-radius: 20px; min-width: 0; white-space: nowrap; }
   .nav a span { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -177,4 +178,6 @@ td.time { white-space: nowrap; width: 1%; color: var(--text-2); font-variant-num
   .card-head { padding: 12px 14px 8px; }
   .card-body { padding: 0 14px 14px; }
 }
+@media (max-width: 760px) and (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .nav { background-color: color-mix(in srgb, var(--bg-1) 92%, white 8%); } }
+:root[data-theme="dark"] .nav { background-color: color-mix(in srgb, var(--bg-1) 92%, white 8%); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

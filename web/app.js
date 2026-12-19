@@ -84,6 +84,7 @@ function ring(kind, pct, value, detail) {
   const r = 42, c = 2 * Math.PI * r, p = pct === null || isNaN(pct) ? 0 : Math.max(0, Math.min(100, pct));
   const arc = svg("circle", { class: "ring-arc", cx: 50, cy: 50, r });
   arc.style.strokeDasharray = `${(p / 100) * c} ${c}`;
+  if (pct === null || isNaN(pct) || p === 0) arc.style.display = "none";    // a round line cap would leave a dot
   const dial = svg("svg", { viewBox: "0 0 100 100", "aria-hidden": "true" });
   dial.append(svg("circle", { class: "ring-track", cx: 50, cy: 50, r }), arc);
   const names = { cpu: "CPU", mem: "Memory", disk: "Disk", swap: "Swap" };
@@ -162,7 +163,7 @@ function table(id, t, opts = {}) {
 function statusList(rows, empty) {
   if (!rows.length) return el("p", { class: "empty", text: empty });
   return el("ul", { class: "list" }, rows.map(([name, st, detail]) => el("li", { class: "cell" },
-    el("span", { class: "cell-dot dot-" + (stateClass(st) || "ok") }), el("div", { class: "cell-main", text: name }), el("div", { class: "cell-sub", text: detail }))));
+    el("span", { class: "cell-dot dot-" + (stateClass(st) || "ok") }), el("div", { class: "cell-main", text: name }), detail ? el("div", { class: "cell-sub", text: detail }) : "")));
 }
 
 // --- pages -------------------------------------------------------------
@@ -172,7 +173,7 @@ const tablesOf = (d) => (d && d.tables) || {};
 const pages = {
   async overview() {
     const [s, p, d, w] = await Promise.all([load("system"), load("problems"), load("docker"), load("websites")]);
-    const out = [head("Overview", s && s.os ? `${s.os}, up ${duration(s.uptime)}` : ""), staleNote(s)];
+    const out = [];
     if (s && !s.missing) {
       const root = (s.disks || []).find((x) => x.mount === "/") || (s.disks || [])[0] || {};
       const memPct = s.mem.total ? 100 * s.mem.used / s.mem.total : 0;
@@ -193,19 +194,19 @@ const pages = {
     const run = d && d.table ? d.table.rows.filter((r) => r[1] === "running").length : 0;
     out.push(el("div", { class: "grid-2" },
       section("Problems right now", p && p.generated,
-        probs.length ? statusList(probs.map((x) => [x, "bad", ""]).map(([a]) => [a, "failed", ""]), "") : el("p", { class: "all-clear", text: p && !p.missing ? "All checks pass" : "Not checked yet" })),
+        probs.length ? statusList(probs.map((x) => [x, "failed", ""]), "") : el("p", { class: "all-clear", text: p && !p.missing ? "All checks pass" : "Not checked yet" })),
       section(d && d.table ? `Containers, ${run} of ${d.table.rows.length} running` : "Containers", d && d.generated,
         d && d.installed === false ? el("p", { class: "empty", text: "Docker is not installed." }) :
           statusList(d && d.table ? d.table.rows.map((r) => [r[0], r[1], `${r[1]}, CPU ${r[2]}, memory ${r[3]}`]) : [], "No containers."))));
     out.push(section("Websites", w && w.generated,
       statusList(w && w.table ? w.table.rows.map((r) => [r[0], r[1], `HTTP ${r[1]}, ${r[2]}, ${r[4]} requests a minute`]) : [], "No websites yet.")));
-    return out;
+    return [head("Overview", s && s.os ? `${s.os}, up ${duration(s.uptime)}` : ""), staleNote(s), el("div", { class: "stack" }, out)];
   },
 
   async containers() {
     const [d, l] = await Promise.all([load("docker"), load("container_logs")]);
     const names = l && l.logs ? Object.keys(l.logs).sort() : [];
-    return [head("Containers", d && d.table ? `${d.table.rows.length} containers` : ""), staleNote(d),
+    return [head("Docker", d && d.table ? `${d.table.rows.length} containers` : ""), staleNote(d),
       el("div", { class: "stack" },
         section("All containers", d && d.generated, table("docker", d && d.table, { state: 1, empty: d && d.installed === false ? "Docker is not installed." : "No containers." })),
         section("Container logs", l && l.generated, names.length ? segmented("clogs", names.map((n) => ({ key: n, label: n, render: () => table("clog-" + n, l.logs[n], { mono: [1], pick: -1 }) })))

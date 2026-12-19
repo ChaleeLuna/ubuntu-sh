@@ -328,7 +328,7 @@ SMWEB_EOF
 </head>
 <body>
 <div id="login" class="login" hidden>
-  <form id="login-form" class="login-panel" autocomplete="on">
+  <form id="login-form" class="login-panel card" autocomplete="on">
     <h1 class="login-title">Server dashboard</h1>
     <p class="login-note">A read-only view. Nothing on the server can be changed from here.</p>
     <label for="u">Username</label>
@@ -343,11 +343,11 @@ SMWEB_EOF
 <div id="app" class="app" hidden>
   <header class="top">
     <div class="host"><span id="host">server</span><span id="live" class="live" title="Data is current"></span></div>
-    <div class="top-right"><span id="updated" class="updated"></span><button id="logout" class="link-button" type="button">Sign out</button></div>
+    <div class="top-right"><span id="fresh" class="fresh" aria-live="off"></span><button id="logout" class="link-button" type="button">Sign out</button></div>
   </header>
   <nav class="nav" aria-label="Sections">
     <a href="#overview" data-page="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h16M6 14l4-5 3 3 5-6"/></svg><span>Overview</span></a>
-    <a href="#containers" data-page="containers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v4H4zM4 13h16v4H4z"/></svg><span>Containers</span></a>
+    <a href="#containers" data-page="containers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v4H4zM4 13h16v4H4z"/></svg><span>Docker</span></a>
     <a href="#security" data-page="security"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg><span>Security</span></a>
     <a href="#logs" data-page="logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6zM9 8h6M9 12h6M9 16h4"/></svg><span>Logs</span></a>
     <a href="#network" data-page="network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16M7 7l10 10M17 7L7 17"/></svg><span>Network</span></a>
@@ -361,157 +361,188 @@ SMWEB_EOF
 </html>
 SMWEB_EOF
   cat >"$1/app.css" <<'SMWEB_EOF'
-/* Server dashboard: an instrument panel on drafting paper.
-   One bold element (the gauge rail on the overview); everything else is quiet. */
+/* Server dashboard in the style of iOS 27: pastel background, transparent
+   surfaces with clear 1px borders, large titles, a floating tab bar on phones.
+   No blur and nothing loaded from outside (the security policy allows 'self' only). */
 :root {
-  --paper: #e8ecef;
-  --sheet: #f6f8f9;
-  --ink: #1b2733;
-  --ink-soft: #52606d;
-  --rule: #c5ced6;
-  --blue: #2457a6;
-  --ok: #2e7d5b;
-  --warn: #b7791f;
-  --alarm: #b3261e;
-  --tick: rgba(27, 39, 51, .18);
-  --serif: "Charter", "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Thai", "Noto Sans", sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --bg-1: #dcebff; --bg-2: #ebe3ff; --bg-3: #ffe8dc;
+  --surface: rgba(255, 255, 255, .72);
+  --surface-strong: rgba(255, 255, 255, .9);
+  --border: rgba(76, 86, 140, .2);
+  --border-strong: rgba(76, 86, 140, .32);
+  --text: #1c1f2e;
+  --text-2: #5a6077;
+  --fill: rgba(118, 124, 160, .14);
+  --accent: #4f7fe6;
+  --cpu: #5b8def; --mem: #9a7be8; --disk: #35b394; --swap: #f0956a;
+  --ok: #2f9e6e; --warn: #d08a1e; --bad: #e0605a;
+  --ok-text: #1d7a51; --warn-text: #94600a; --bad-text: #b5413b;
+  --shadow: 0 1px 2px rgba(40, 50, 100, .06), 0 8px 24px rgba(40, 50, 100, .06);
+  --radius: 20px; --radius-s: 12px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", system-ui, "Noto Sans Thai", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
 }
-:root[data-theme="dark"] { color-scheme: dark; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --paper: #0f1c27; --sheet: #142432; --ink: #dbe4ec; --ink-soft: #93a4b4; --rule: #2a3d4f;
-    --blue: #7aa7f0; --ok: #5fbf92; --warn: #e0a545; --alarm: #ff7a6e; --tick: rgba(219, 228, 236, .18);
-    color-scheme: dark;
+    --bg-1: #161a33; --bg-2: #1e1838; --bg-3: #2a1c2c;
+    --surface: rgba(255, 255, 255, .06); --surface-strong: rgba(255, 255, 255, .1);
+    --border: rgba(255, 255, 255, .14); --border-strong: rgba(255, 255, 255, .24);
+    --text: #eceef8; --text-2: #a4a9c4; --fill: rgba(255, 255, 255, .08); --accent: #8fb0ff;
+    --cpu: #86a9ff; --mem: #b9a0ff; --disk: #63d6b6; --swap: #ffb38f;
+    --ok: #5fd39c; --warn: #f2b65a; --bad: #ff8a82; --ok-text: #7fe0b2; --warn-text: #f5c779; --bad-text: #ffa59e;
+    --shadow: none; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --paper: #0f1c27; --sheet: #142432; --ink: #dbe4ec; --ink-soft: #93a4b4; --rule: #2a3d4f;
-  --blue: #7aa7f0; --ok: #5fbf92; --warn: #e0a545; --alarm: #ff7a6e; --tick: rgba(219, 228, 236, .18);
+  --bg-1: #161a33; --bg-2: #1e1838; --bg-3: #2a1c2c;
+  --surface: rgba(255, 255, 255, .06); --surface-strong: rgba(255, 255, 255, .1);
+  --border: rgba(255, 255, 255, .14); --border-strong: rgba(255, 255, 255, .24);
+  --text: #eceef8; --text-2: #a4a9c4; --fill: rgba(255, 255, 255, .08); --accent: #8fb0ff;
+  --cpu: #86a9ff; --mem: #b9a0ff; --disk: #63d6b6; --swap: #ffb38f;
+  --ok: #5fd39c; --warn: #f2b65a; --bad: #ff8a82; --ok-text: #7fe0b2; --warn-text: #f5c779; --bad-text: #ffa59e;
+  --shadow: none; color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--sans); }
+body {
+  margin: 0; min-height: 100vh; color: var(--text); font: 15px/1.45 var(--font); -webkit-font-smoothing: antialiased;
+  background: linear-gradient(160deg, var(--bg-1) 0%, var(--bg-2) 55%, var(--bg-3) 100%) fixed;
+}
 [hidden] { display: none !important; }
-a { color: var(--blue); }
-:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
 button, input, select { font: inherit; color: inherit; }
-h1, h2, h3 { font-family: var(--serif); font-weight: 600; letter-spacing: -.01em; margin: 0; }
+h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
 
-/* --- sign in ------------------------------------------------------------ */
+/* --- surfaces --------------------------------------------------------------- */
+.card { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px 10px; }
+.card-head h2 { font-size: 1.15rem; font-weight: 700; }
+.card-body { padding: 0 18px 16px; }
+.fresh { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface-strong); color: var(--text-2); font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fresh::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.fresh.old::before { background: var(--bad); }
+.pill { display: inline-flex; align-items: baseline; gap: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); font-size: .85rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.pill b { color: var(--text); font-weight: 650; }
+.pill.warn { border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); color: var(--warn-text); }
+.pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.stale-note { margin: 0 0 14px; padding: 12px 16px; border-radius: var(--radius-s); border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--border));
+  background: color-mix(in srgb, var(--bad) 10%, var(--surface)); color: var(--bad-text); font-weight: 550; }
+
+/* --- sign in ------------------------------------------------------------------ */
 .login { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; }
-.login-panel { width: 100%; max-width: 360px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 28px 24px; }
-.login-title { font-size: 1.75rem; line-height: 1.15; }
-.login-note { color: var(--ink-soft); margin: 6px 0 22px; font-size: .9rem; }
-.login label { display: block; font-size: .85rem; color: var(--ink-soft); margin: 12px 0 4px; }
-.login input { width: 100%; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); }
-.login-error { min-height: 1.4em; color: var(--alarm); font-size: .9rem; margin: 12px 0 4px; }
-.login button { width: 100%; padding: 11px; border: 0; border-radius: 4px; background: var(--blue); color: #fff; font-weight: 600; cursor: pointer; }
+.login-panel { width: 100%; max-width: 380px; padding: 30px 26px 26px; }
+.login-title { font-size: 2rem; font-weight: 800; }
+.login-note { color: var(--text-2); margin: 6px 0 22px; }
+.login label { display: block; font-size: .85rem; font-weight: 600; color: var(--text-2); margin: 14px 0 6px; }
+.login input { width: 100%; padding: 12px 14px; border-radius: var(--radius-s); border: 1px solid var(--border-strong); background: var(--surface-strong); }
+.login-error { min-height: 1.4em; color: var(--bad-text); font-size: .9rem; margin: 12px 0 4px; }
+.login button { width: 100%; padding: 13px; border: 0; border-radius: 14px; background: var(--accent); color: #fff; font-weight: 650; font-size: 1rem; cursor: pointer; }
 .login button:disabled { opacity: .6; cursor: wait; }
 
-/* --- frame --------------------------------------------------------------- */
-.app { display: grid; grid-template-columns: 200px 1fr; grid-template-rows: auto 1fr; min-height: 100vh; }
-.top { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px;
-  padding: 10px 20px; border-bottom: 1px solid var(--rule); background: var(--sheet); position: sticky; top: 0; z-index: 5; }
-.host { font-family: var(--serif); font-size: 1.15rem; font-weight: 600; display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* --- frame ------------------------------------------------------------------- */
+.app { display: grid; grid-template-columns: 236px minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; }
+.top { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 24px; position: sticky; top: 0; z-index: 5;
+  background: color-mix(in srgb, var(--bg-1) 82%, transparent); border-bottom: 1px solid var(--border); }
+.host { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.05rem; min-width: 0; }
 .host span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
-.live.stale { background: var(--alarm); }
-.top-right { display: flex; align-items: center; gap: 14px; font-size: .85rem; color: var(--ink-soft); white-space: nowrap; }
-.link-button { background: none; border: 0; padding: 4px 0; color: var(--blue); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.nav { display: flex; flex-direction: column; gap: 2px; padding: 16px 10px; border-right: 1px solid var(--rule); position: sticky; top: 49px; align-self: start; height: calc(100vh - 49px); }
-.nav a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 4px; color: var(--ink); text-decoration: none; }
-.nav a:hover { background: var(--sheet); }
-.nav a[aria-current="page"] { background: var(--sheet); color: var(--blue); font-weight: 600; box-shadow: inset 3px 0 0 var(--blue); }
-.nav svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.main { padding: 22px 28px 60px; max-width: 1200px; width: 100%; min-width: 0; }
+.live { display: none; }
+.top-right { display: flex; align-items: center; gap: 12px; }
+.link-button { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--accent); font-weight: 600; cursor: pointer; }
+.nav { display: flex; flex-direction: column; gap: 4px; margin: 18px 0 18px 18px; padding: 10px; align-self: start; position: sticky; top: 84px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.nav a { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius-s); color: var(--text); text-decoration: none; font-weight: 550; }
+.nav a:hover { background: var(--fill); }
+.nav a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 16%, var(--surface-strong)); color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+.nav svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.main { padding: 18px 26px 64px; width: 100%; max-width: 1240px; min-width: 0; }
 .main:focus { outline: none; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 6px 0 18px; }
+.page-head h1 { font-size: 2.1rem; font-weight: 800; line-height: 1.1; }
+.page-sub { color: var(--text-2); font-size: .92rem; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 
-.page-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
-.page-head h1 { font-size: 1.7rem; }
-.page-sub { color: var(--ink-soft); font-size: .9rem; }
-section { margin-top: 28px; }
-section > h2 { font-size: 1.2rem; margin-bottom: 10px; }
-.stale-note { background: color-mix(in srgb, var(--alarm) 12%, var(--sheet)); border-left: 3px solid var(--alarm); padding: 10px 14px; margin-bottom: 16px; }
+/* --- rings ------------------------------------------------------------------- */
+.rings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.ring { padding: 16px; display: grid; justify-items: center; gap: 6px; text-align: center; min-width: 0; }
+.ring-name { font-weight: 650; color: var(--text-2); font-size: .88rem; }
+.ring-dial { position: relative; width: 112px; height: 112px; }
+.ring-dial svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring-track { fill: none; stroke: var(--fill); stroke-width: 10; }
+.ring-arc { fill: none; stroke-width: 10; stroke-linecap: round; transition: stroke-dasharray .6s ease; }
+.ring-cpu .ring-arc { stroke: var(--cpu); } .ring-mem .ring-arc { stroke: var(--mem); }
+.ring-disk .ring-arc { stroke: var(--disk); } .ring-swap .ring-arc { stroke: var(--swap); }
+.ring.warn .ring-arc { stroke: var(--warn); } .ring.bad .ring-arc { stroke: var(--bad); }
+.ring-value { position: absolute; inset: 0; display: flex; align-items: baseline; justify-content: center; padding-top: 38%; line-height: 1; gap: 1px; font-size: 1.7rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.ring-value small { font-size: .9rem; font-weight: 600; color: var(--text-2); }
+.ring-detail { font-size: .8rem; color: var(--text-2); font-variant-numeric: tabular-nums; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* --- the gauge rail (the one bold element) ---------------------------- */
-.rail { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--rule); background: var(--sheet); border-radius: 6px; }
-.gauge { padding: 18px 20px 16px; border-right: 1px solid var(--rule); min-width: 0; }
-.gauge:last-child { border-right: 0; }
-.gauge-name { font-size: .9rem; color: var(--ink-soft); }
-.gauge-value { font-family: var(--serif); font-size: 2.6rem; line-height: 1; font-variant-numeric: tabular-nums; margin: 6px 0 12px; }
-.gauge-value small { font-size: 1.1rem; color: var(--ink-soft); margin-left: 2px; }
-.tank { position: relative; height: 14px; border: 1px solid var(--rule); border-radius: 2px; overflow: hidden;
-  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), var(--tick) calc(10% - 1px) 10%); }
-.tank > i { position: absolute; inset: 0 auto 0 0; background: var(--blue); transition: width .6s ease; }
-.tank.warn > i { background: var(--warn); }
-.tank.alarm > i { background: var(--alarm); }
-.gauge-detail { font-size: .85rem; color: var(--ink-soft); margin-top: 8px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* --- inset grouped lists ----------------------------------------------------- */
+.list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--surface-strong); overflow: hidden; }
+.cell { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; padding: 11px 14px; border-top: 1px solid var(--border); }
+.cell:first-child { border-top: 0; }
+.cell.nodot { grid-template-columns: minmax(0, 1fr); }
+.cell-dot { grid-row: span 9; width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; background: var(--fill); }
+.dot-ok { background: var(--ok); } .dot-warn { background: var(--warn); } .dot-bad { background: var(--bad); }
+.cell-main { font-weight: 600; overflow-wrap: anywhere; }
+.cell-sub { color: var(--text-2); font-size: .84rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.cell-sub.mono, td.mono { font-family: var(--mono); font-size: .8rem; }
+.all-clear { display: flex; align-items: center; gap: 10px; padding: 12px 14px; color: var(--ok-text); font-weight: 600; }
+.all-clear::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+.empty { padding: 16px; color: var(--text-2); margin: 0; }
 
-.facts { display: flex; flex-wrap: wrap; gap: 6px 28px; margin-top: 14px; color: var(--ink-soft); font-size: .9rem; font-variant-numeric: tabular-nums; }
-.facts b { color: var(--ink); font-weight: 600; }
-.problems { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
-.problems li { padding: 10px 0 10px 16px; border-bottom: 1px solid var(--rule); position: relative; }
-.problems li::before { content: ""; position: absolute; left: 0; top: 17px; width: 7px; height: 7px; border-radius: 50%; background: var(--alarm); }
-.all-clear { color: var(--ok); font-weight: 600; }
-.split { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
-
-/* --- tables ------------------------------------------------------------ */
-.tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
-.tools input, .tools select { padding: 7px 10px; border: 1px solid var(--rule); border-radius: 4px; background: var(--sheet); min-width: 0; }
-.tools input { flex: 1 1 220px; }
-.tools .count { color: var(--ink-soft); font-size: .85rem; margin-left: auto; font-variant-numeric: tabular-nums; }
-.table-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 4px; background: var(--sheet); }
+/* --- filters and tables (wide screens) --------------------------------------- */
+.tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.search-wrap { position: relative; flex: 1 1 220px; display: flex; min-width: 0; }
+.search-wrap::before { content: ""; position: absolute; left: 13px; top: 50%; width: 11px; height: 11px; margin-top: -8px; border: 2px solid var(--text-2); border-radius: 50%; opacity: .7; }
+.search-wrap::after { content: ""; position: absolute; left: 24px; top: 50%; width: 6px; height: 2px; margin-top: 4px; background: var(--text-2); transform: rotate(45deg); opacity: .7; }
+.search { flex: 1; min-width: 0; padding: 9px 14px 9px 36px; border-radius: var(--radius-s); border: 1px solid var(--border-strong); background: var(--surface-strong); }
+.tools select { padding: 9px 12px; border-radius: var(--radius-s); border: 1px solid var(--border-strong); background: var(--surface-strong); max-width: 100%; }
+.count { color: var(--text-2); font-size: .82rem; margin-left: auto; font-variant-numeric: tabular-nums; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--surface-strong); }
 table { width: 100%; border-collapse: collapse; font-size: .88rem; }
-th { text-align: left; font-weight: 600; color: var(--ink-soft); background: var(--paper); position: sticky; top: 0; padding: 8px 10px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
-td { padding: 7px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; overflow-wrap: break-word; }
+th { text-align: left; font-weight: 650; color: var(--text-2); padding: 10px 12px; border-bottom: 1px solid var(--border-strong); white-space: nowrap; background: var(--fill); }
+td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: break-word; }
 tr:last-child td { border-bottom: 0; }
-td.time { white-space: nowrap; width: 1%; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
-td.mono { font-family: var(--mono); font-size: .82rem; }
-.empty { padding: 18px 12px; color: var(--ink-soft); }
-.more { margin-top: 8px; }
-.button { padding: 7px 14px; border: 1px solid var(--rule); border-radius: 4px; background: var(--sheet); cursor: pointer; }
-.state-ok { color: var(--ok); font-weight: 600; }
-.state-warn { color: var(--warn); font-weight: 600; }
-.state-bad { color: var(--alarm); font-weight: 600; }
+td.time { white-space: nowrap; width: 1%; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.state-ok { color: var(--ok-text); font-weight: 650; } .state-warn { color: var(--warn-text); font-weight: 650; } .state-bad { color: var(--bad-text); font-weight: 650; }
+.more { margin-top: 10px; }
+.button { padding: 8px 16px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-strong); color: var(--accent); font-weight: 600; cursor: pointer; }
 
-/* --- sub sections inside a page ------------------------------------ */
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); overflow-x: auto; margin-bottom: 14px; scrollbar-width: none; }
-.tabs button { background: none; border: 0; padding: 8px 12px; color: var(--ink-soft); cursor: pointer; white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; }
-.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--blue); font-weight: 600; }
-.note { color: var(--ink-soft); font-size: .85rem; margin: 6px 0 0; }
+/* --- segmented control ---------------------------------------------------------- */
+.segmented { display: flex; gap: 2px; padding: 3px; margin-bottom: 14px; border-radius: 13px; border: 1px solid var(--border); background: var(--fill);
+  overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+.segmented::-webkit-scrollbar { display: none; }
+.segmented button { flex: 1 0 auto; padding: 7px 14px; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--text-2); font-weight: 600; font-size: .86rem; cursor: pointer; white-space: nowrap; }
+.segmented button[aria-selected="true"] { background: var(--surface-strong); color: var(--text); border-color: var(--border-strong); box-shadow: 0 1px 3px rgba(40, 50, 100, .12); }
 
-/* --- phone ------------------------------------------------------------- */
+/* --- phones ------------------------------------------------------------------- */
 @media (max-width: 760px) {
-  body { font-size: 15px; }
-  .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
-  .top { padding: 10px 16px; }
-  .updated { display: none; }
-  .nav { position: fixed; bottom: 0; left: 0; right: 0; top: auto; height: auto; flex-direction: row; justify-content: space-around;
-    padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--rule); background: var(--sheet); z-index: 6; overflow-x: auto; }
-  .nav a { flex-direction: column; gap: 2px; padding: 6px 4px; font-size: .66rem; min-width: 50px; white-space: nowrap; }
-  .nav a[aria-current="page"] { box-shadow: inset 0 3px 0 var(--blue); background: none; }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .top { padding: 12px 16px; }
+  .nav { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); top: auto; margin: 0; z-index: 6;
+    flex-direction: row; justify-content: space-between; gap: 0; padding: 6px; border-radius: 26px; border-color: var(--border-strong);
+    background: rgb(255 255 255 / .96);    /* nearly solid: page content must not show through the bar */
+    box-shadow: 0 10px 30px rgba(40, 50, 100, .18); }
+  .nav a { flex: 1 1 0; flex-direction: column; gap: 2px; padding: 7px 0; font-size: .62rem; border-radius: 20px; min-width: 0; white-space: nowrap; }
+  .nav a span { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .nav svg { width: 22px; height: 22px; }
-  .main { padding: 16px 16px 96px; }
-  .page-head h1 { font-size: 1.45rem; }
-  .rail { grid-template-columns: 1fr 1fr; }
-  .gauge { border-bottom: 1px solid var(--rule); padding: 14px 14px 12px; }
-  .gauge:nth-child(2n) { border-right: 0; }
-  .gauge:nth-last-child(-n+2) { border-bottom: 0; }
-  .gauge-value { font-size: 2rem; }
-  .split { grid-template-columns: 1fr; }
-  /* Tables become stacked rows: label and value */
-  .table-wrap { border: 0; background: none; overflow: visible; }
-  table, tbody, tr, td { display: block; width: 100%; }
-  thead { display: none; }
-  tr { background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px; margin-bottom: 8px; padding: 6px 10px; }
-  td { border: 0; padding: 3px 0; display: grid; grid-template-columns: 96px 1fr; gap: 8px; }
-  td::before { content: attr(data-label); color: var(--ink-soft); font: 400 .8rem/1.6 var(--sans); }
-  td.time { white-space: normal; }
+  .main { padding: 8px 14px 120px; }
+  .page-head h1 { font-size: 2.125rem; }
+  .rings { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .ring-dial { width: 96px; height: 96px; }
+  .ring-value { font-size: 1.45rem; }
+  .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .card-head { padding: 12px 14px 8px; }
+  .card-body { padding: 0 14px 14px; }
 }
+@media (max-width: 760px) and (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .nav { background-color: color-mix(in srgb, var(--bg-1) 92%, white 8%); } }
+:root[data-theme="dark"] .nav { background-color: color-mix(in srgb, var(--bg-1) 92%, white 8%); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 SMWEB_EOF
   cat >"$1/app.js" <<'SMWEB_EOF'
@@ -528,11 +559,13 @@ const el = (tag, props = {}, ...kids) => {
     else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
     else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v === true ? "" : v);
   }
-  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) n.append(k.nodeType ? k : document.createTextNode(String(k)));
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false && k !== "") n.append(k.nodeType ? k : document.createTextNode(String(k)));
   return n;
 };
+const svg = (tag, attrs = {}) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
 
 const state = { page: "overview", timer: null, tabs: {}, filters: {}, data: {}, user: "" };
+const phone = window.matchMedia("(max-width: 760px)");
 
 // --- data ---------------------------------------------------------------
 async function api(path, opts = {}) {
@@ -559,6 +592,7 @@ const duration = (s) => {
   return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : m ? `${m} min` : `${s} s`;
 };
 const ago = (t) => t ? duration(Date.now() / 1000 - t) + " ago" : "never";
+const isStale = (d) => !d || d.missing || Date.now() / 1000 - d.generated > 180;
 // Same form as the times the server writes: 2026-12-19 09:26:44, in the server's display time zone
 const clock = (t) => { try { return new Date(t * 1000).toLocaleString("sv-SE", { timeZone: (state.data.system && state.data.system.tz) || undefined }); } catch { return new Date(t * 1000).toLocaleString("sv-SE"); } };
 const browser = (ua) => {
@@ -566,179 +600,207 @@ const browser = (ua) => {
   const o = /iPhone|iPad/.test(ua) ? "iPhone or iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
   return o ? `${b} on ${o}` : b;
 };
-// Column names arrive in capitals; they are shown in sentence case ("4XX" stays)
+// Column names arrive in capitals; they are shown in sentence case ("4XX" and acronyms stay)
 const KEEP = new Set(["CPU", "HTTP", "PID", "IP", "SSL"]);
 const label = (c) => /^[0-9]/.test(c) ? c : c.split(" ").map((w, i) => KEEP.has(w) ? w : i ? w.toLowerCase() : w.charAt(0) + w.slice(1).toLowerCase()).join(" ");
-const level = (p, warn, alarm) => p >= alarm ? "alarm" : p >= warn ? "warn" : "";
+function stateClass(v) {
+  v = String(v).toLowerCase();
+  if (/^(running|healthy|ok|up|active|2\d\d|3\d\d|401|pass|signed in)/.test(v)) return "ok";
+  if (/(restarting|unhealthy|paused|warn|4\d\d|expires|old)/.test(v)) return "warn";
+  if (/(exited|dead|down|failed|fail|5\d\d|error|banned|^ban|none|wrong|blocked)/.test(v)) return "bad";
+  return "";
+}
 
-// --- generic table with filters -----------------------------------------
-// t = {columns: [...], rows: [[...], ...]}; newest rows come first from the collector
+// --- components ------------------------------------------------------------
+// "updated 4 s ago" for one section; red when the collector stopped
+function fresh(generated) {
+  const t = generated ? Date.now() / 1000 - generated : null;
+  return el("span", { class: "fresh" + (t === null || t > 180 ? " old" : ""), text: t === null ? "not collected yet" : t < 2 ? "just now" : "updated " + ago(generated) });
+}
+function section(title, generated, ...children) {
+  return el("section", { class: "card" },
+    el("div", { class: "card-head" }, el("h2", { text: title }), generated !== undefined ? fresh(generated) : ""),
+    el("div", { class: "card-body" }, ...children));
+}
+function staleNote(d) {
+  if (!d || d.missing) return el("p", { class: "stale-note", text: "No data yet. The collector writes the first values within a minute; if this stays, check the dashboard in the server-manager menu." });
+  if (isStale(d)) return el("p", { class: "stale-note", text: `These values are from ${ago(d.generated)}: the collector on the server is not running.` });
+  return "";
+}
+// Ring widget: the arc length is set through the style object (the security policy forbids style attributes)
+function ring(kind, pct, value, detail) {
+  const r = 42, c = 2 * Math.PI * r, p = pct === null || isNaN(pct) ? 0 : Math.max(0, Math.min(100, pct));
+  const arc = svg("circle", { class: "ring-arc", cx: 50, cy: 50, r });
+  arc.style.strokeDasharray = `${(p / 100) * c} ${c}`;
+  if (pct === null || isNaN(pct) || p === 0) arc.style.display = "none";    // a round line cap would leave a dot
+  const dial = svg("svg", { viewBox: "0 0 100 100", "aria-hidden": "true" });
+  dial.append(svg("circle", { class: "ring-track", cx: 50, cy: 50, r }), arc);
+  const names = { cpu: "CPU", mem: "Memory", disk: "Disk", swap: "Swap" };
+  const lvl = pct === null ? "" : p >= 90 ? " bad" : p >= 75 ? " warn" : "";
+  return el("div", { class: `card ring ring-${kind}${lvl}`, role: "meter", "aria-label": names[kind], "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(p)) },
+    el("div", { class: "ring-name", text: names[kind] }),
+    el("div", { class: "ring-dial" }, dial, el("div", { class: "ring-value" }, pct === null ? "-" : String(value), pct === null ? "" : el("small", { text: "%" }))),
+    el("div", { class: "ring-detail", text: detail }));
+}
+// Several tables under one heading, switched with a segmented control
+function segmented(id, items) {
+  const cur = state.tabs[id] && items.some((i) => i.key === state.tabs[id]) ? state.tabs[id] : items[0].key;
+  const panel = el("div");
+  const bar = el("div", { class: "segmented", role: "tablist" });
+  const show = (key) => {
+    state.tabs[id] = key;
+    for (const b of bar.children) b.setAttribute("aria-selected", b.dataset.key === key ? "true" : "false");
+    panel.replaceChildren(items.find((i) => i.key === key).render());
+  };
+  for (const it of items) bar.append(el("button", { type: "button", role: "tab", "data-key": it.key, text: it.label, onclick: () => show(it.key) }));
+  show(cur);
+  return el("div", {}, bar, panel);
+}
+// Table with filters; on phones the rows are list cells. t = {columns, rows}, newest first
 function table(id, t, opts = {}) {
   const box = el("div", { class: "tbl" });
   if (!t || !t.columns) { box.append(el("p", { class: "empty", text: "Not collected yet. It appears within a minute after the dashboard starts." })); return box; }
-  const f = state.filters[id] || (state.filters[id] = { text: "", col: opts.pick ?? 1, val: "", limit: 300 });
-  const pick = f.col < t.columns.length ? f.col : -1;
-  const values = pick >= 0 ? [...new Set(t.rows.map((r) => r[pick]))].filter(Boolean).sort() : [];
-  const input = el("input", { type: "search", placeholder: "Filter", value: f.text, "aria-label": "Filter rows" });
-  const select = el("select", { "aria-label": "Only one " + (t.columns[pick] || "") },
-    el("option", { value: "", text: pick >= 0 ? `Every ${t.columns[pick].toLowerCase()}` : "All" }),
+  const f = state.filters[id] || (state.filters[id] = { text: "", val: "", limit: 300 });
+  const pick = opts.pick ?? 1;
+  const usePick = pick >= 0 && pick < t.columns.length;
+  const values = usePick ? [...new Set(t.rows.map((r) => r[pick]))].filter(Boolean).sort() : [];
+  const timeCol = t.columns.findIndex((c) => /^(TIME|SINCE|STARTED)$/.test(c));
+  const mainCol = t.columns.findIndex((c, i) => i !== timeCol && !/^(LAST SEEN)$/.test(c));
+  const input = el("input", { class: "search", type: "search", placeholder: "Search", value: f.text, "aria-label": "Search rows", "data-table": id });
+  const select = el("select", { "aria-label": "Only one " + label(t.columns[pick] || "") },
+    el("option", { value: "", text: usePick ? `Every ${label(t.columns[pick]).toLowerCase()}` : "All" }),
     values.map((v) => el("option", { value: v, text: v, selected: v === f.val })));
   const count = el("span", { class: "count" });
-  const wrap = el("div", { class: "table-wrap" });
+  const wrap = el("div");
   const more = el("div", { class: "more" });
   const draw = () => {
     const q = f.text.toLowerCase();
     const rows = t.rows.filter((r) => (!q || r.join(" ").toLowerCase().includes(q)) && (!f.val || r[pick] === f.val));
-    count.textContent = rows.length === t.rows.length ? `${rows.length} rows` : `${rows.length} of ${t.rows.length} rows`;
+    count.textContent = rows.length === t.rows.length ? `${rows.length} rows` : `${rows.length} of ${t.rows.length}`;
     wrap.replaceChildren();
-    if (!rows.length) { wrap.append(el("p", { class: "empty", text: t.rows.length ? "No rows match the filter." : (opts.empty || "Nothing here.") })); more.replaceChildren(); return; }
-    const head = el("tr", {}, t.columns.map((c) => el("th", { scope: "col", text: label(c) })));
-    const body = el("tbody", {}, rows.slice(0, f.limit).map((r) => el("tr", {}, t.columns.map((c, i) => {
-      const v = r[i] ?? "";
-      const cls = /^(TIME|SINCE|LAST SEEN|STARTED)$/.test(c) ? "time" : (opts.mono && opts.mono.includes(i)) ? "mono" : (opts.state === i ? stateClass(v) : "");
-      return el("td", { "data-label": label(c), class: cls, text: v });
-    }))));
-    wrap.append(el("table", {}, el("thead", {}, head), body));
+    if (!rows.length) { wrap.append(el("p", { class: "empty", text: t.rows.length ? "No rows match the search." : (opts.empty || "Nothing here.") })); more.replaceChildren(); return; }
+    const shown = rows.slice(0, f.limit);
+    if (phone.matches) {
+      wrap.append(el("ul", { class: "list" }, shown.map((r) => {
+        const dot = opts.state !== undefined ? stateClass(r[opts.state]) : "";
+        return el("li", { class: "cell" + (opts.state === undefined ? " nodot" : "") },
+          opts.state !== undefined ? el("span", { class: "cell-dot" + (dot ? " dot-" + dot : "") }) : "",
+          el("div", { class: "cell-main", text: r[mainCol] ?? "" }),
+          t.columns.map((c, i) => i === mainCol || !r[i] || r[i] === "-" ? "" :
+            el("div", { class: "cell-sub" + (opts.mono && opts.mono.includes(i) ? " mono" : "") + (i === opts.state && dot ? " state-" + dot : ""), text: i === timeCol ? r[i] : `${label(c)}: ${r[i]}` })));
+      })));
+    } else {
+      const head = el("tr", {}, t.columns.map((c) => el("th", { scope: "col", text: label(c) })));
+      const body = el("tbody", {}, shown.map((r) => el("tr", {}, t.columns.map((c, i) => {
+        const cls = i === timeCol || c === "LAST SEEN" ? "time" : opts.mono && opts.mono.includes(i) ? "mono" : i === opts.state && stateClass(r[i]) ? "state-" + stateClass(r[i]) : "";
+        return el("td", { "data-label": label(c), class: cls, text: r[i] ?? "" });
+      }))));
+      wrap.append(el("div", { class: "table-wrap" }, el("table", {}, el("thead", {}, head), body)));
+    }
     more.replaceChildren(rows.length > f.limit ? el("button", { class: "button", type: "button", text: `Show ${Math.min(300, rows.length - f.limit)} more`, onclick: () => { f.limit += 300; draw(); } }) : "");
   };
   input.addEventListener("input", () => { f.text = input.value; f.limit = 300; draw(); });
   select.addEventListener("change", () => { f.val = select.value; f.limit = 300; draw(); });
-  // A short table needs no filter
-  if (t.rows.length > 8) box.append(el("div", { class: "tools" }, input, pick >= 0 && values.length > 1 ? select : "", count));
+  // A short table needs no search
+  if (t.rows.length > 8 || f.text || f.val) box.append(el("div", { class: "tools" }, el("div", { class: "search-wrap" }, input), usePick && values.length > 1 ? select : "", count));
   box.append(wrap, more);
   draw();
   return box;
 }
-function stateClass(v) {
-  v = String(v).toLowerCase();
-  if (/^(running|healthy|ok|up|active|2\d\d|3\d\d|401|pass)/.test(v)) return "state-ok";
-  if (/(restarting|unhealthy|paused|warn|4\d\d|expires)/.test(v)) return "state-warn";
-  if (/(exited|dead|down|failed|fail|5\d\d|error|banned|ban)/.test(v)) return "state-bad";
-  return "";
-}
-
-// Several tables under one heading, switched with tabs
-function tabbed(id, items) {
-  const cur = state.tabs[id] && items.some((i) => i.key === state.tabs[id]) ? state.tabs[id] : items[0].key;
-  const panel = el("div");
-  const bar = el("div", { class: "tabs", role: "tablist" });
-  const show = (key) => {
-    state.tabs[id] = key;
-    for (const b of bar.children) b.setAttribute("aria-selected", b.dataset.key === key ? "true" : "false");
-    const it = items.find((i) => i.key === key);
-    panel.replaceChildren(it.render());
-  };
-  for (const it of items) bar.append(el("button", { type: "button", role: "tab", "data-key": it.key, text: it.label, onclick: () => show(it.key) }));
-  const box = el("div", {}, bar, panel);
-  show(cur);
-  return box;
+// Short status list used on the overview: a dot, a name and one line of detail
+function statusList(rows, empty) {
+  if (!rows.length) return el("p", { class: "empty", text: empty });
+  return el("ul", { class: "list" }, rows.map(([name, st, detail]) => el("li", { class: "cell" },
+    el("span", { class: "cell-dot dot-" + (stateClass(st) || "ok") }), el("div", { class: "cell-main", text: name }), detail ? el("div", { class: "cell-sub", text: detail }) : "")));
 }
 
 // --- pages -------------------------------------------------------------
-function head(title, sub) { return el("div", { class: "page-head" }, el("h1", { text: title }), sub ? el("span", { class: "page-sub", text: sub }) : ""); }
-function staleNote(d) {
-  if (!d || d.missing) return el("p", { class: "stale-note", text: "No data yet. The collector writes the first values within a minute; if this stays, check the dashboard in the server-manager menu." });
-  if (Date.now() / 1000 - d.generated > 180) return el("p", { class: "stale-note", text: `These values are ${ago(d.generated)}: the collector on the server is not running.` });
-  return "";
-}
-// Width through the style object: the security policy forbids style attributes
-function fill(p) { const i = document.createElement("i"); i.style.width = p + "%"; return i; }
-function gauge(name, pct, value, unit, detail) {
-  const p = Math.max(0, Math.min(100, Number(pct) || 0));
-  return el("div", { class: "gauge" },
-    el("div", { class: "gauge-name", text: name }),
-    el("div", { class: "gauge-value" }, String(value), el("small", { text: unit })),
-    el("div", { class: "tank " + level(p, 75, 90), role: "meter", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(p)), "aria-label": name }, fill(p)),
-    el("div", { class: "gauge-detail", text: detail }));
-}
+const head = (title, sub) => el("div", { class: "page-head" }, el("h1", { text: title }), sub ? el("span", { class: "page-sub", text: sub }) : "");
+const tablesOf = (d) => (d && d.tables) || {};
 
 const pages = {
   async overview() {
     const [s, p, d, w] = await Promise.all([load("system"), load("problems"), load("docker"), load("websites")]);
-    const out = [head("Overview", s && s.os ? `${s.os}, up ${duration(s.uptime)}` : ""), staleNote(s)];
+    const out = [];
     if (s && !s.missing) {
       const root = (s.disks || []).find((x) => x.mount === "/") || (s.disks || [])[0] || {};
       const memPct = s.mem.total ? 100 * s.mem.used / s.mem.total : 0;
-      const swapPct = s.swap.total ? 100 * s.swap.used / s.swap.total : 0;
-      out.push(el("div", { class: "rail" },
-        gauge("CPU", s.cpu, Math.round(s.cpu), "%", `load ${s.load.join(" ")} on ${s.cores} cores`),
-        gauge("Memory", memPct, Math.round(memPct), "%", `${human(s.mem.used)} of ${human(s.mem.total)}`),
-        gauge("Disk " + (root.mount || "/"), root.pct, root.pct ?? "-", "%", `${human(root.used)} of ${human(root.size)}`),
-        gauge("Swap", swapPct, s.swap.total ? Math.round(swapPct) : "-", s.swap.total ? "%" : "", s.swap.total ? `${human(s.swap.used)} of ${human(s.swap.total)}` : "No swap")));
-      out.push(el("div", { class: "facts" },
-        el("span", {}, "Network ", el("b", { text: `${human(s.net.rx)}/s` }), " in, ", el("b", { text: `${human(s.net.tx)}/s` }), " out"),
-        el("span", {}, "Server time ", el("b", { text: s.time })),
-        el("span", {}, "Clock ", el("b", { text: s.clock })),
-        s.reboot ? el("span", { class: "state-warn", text: "A reboot is needed to finish updates" }) : ""));
+      const swapPct = s.swap.total ? 100 * s.swap.used / s.swap.total : null;
+      out.push(el("div", { class: "rings" },
+        ring("cpu", s.cpu, Math.round(s.cpu), `load ${s.load[0]} on ${s.cores} cores`),
+        ring("mem", memPct, Math.round(memPct), `${human(s.mem.used)} of ${human(s.mem.total)}`),
+        ring("disk", root.pct ?? null, root.pct, `${human(root.used)} of ${human(root.size)}`),
+        ring("swap", swapPct, Math.round(swapPct), s.swap.total ? `${human(s.swap.used)} of ${human(s.swap.total)}` : "No swap")));
+      out.push(el("div", { class: "pills" },
+        el("span", { class: "pill" }, "Down ", el("b", { text: `${human(s.net.rx)}/s` })),
+        el("span", { class: "pill" }, "Up ", el("b", { text: `${human(s.net.tx)}/s` })),
+        el("span", { class: "pill" }, "Server time ", el("b", { text: s.time })),
+        el("span", { class: "pill" }, "Clock ", el("b", { text: s.clock })),
+        s.reboot ? el("span", { class: "pill warn", text: "A reboot is needed to finish updates" }) : ""));
     }
-    const probs = p && p.items ? p.items : [];
-    out.push(el("section", {}, el("h2", { text: "Problems right now" }),
-      probs.length ? el("ul", { class: "problems" }, probs.map((x) => el("li", { text: x }))) : el("p", { class: "all-clear", text: p && !p.missing ? "All checks pass." : "Not checked yet." })));
+    const probs = (p && p.items) || [];
     const run = d && d.table ? d.table.rows.filter((r) => r[1] === "running").length : 0;
-    out.push(el("div", { class: "split" },
-      el("section", {}, el("h2", { text: d && d.table ? `Containers: ${run} of ${d.table.rows.length} running` : "Containers" }),
-        table("ov-docker", d && d.table ? { columns: ["NAME", "STATE", "CPU", "MEMORY"], rows: d.table.rows.map((r) => [r[0], r[1], r[2], r[3]]) } : null, { state: 1, empty: d && d.installed === false ? "Docker is not installed." : "No containers." })),
-      el("section", {}, el("h2", { text: "Websites" }), table("ov-web", w && w.table, { state: 1, pick: -1, empty: "No websites yet." }))));
-    return out;
+    out.push(el("div", { class: "grid-2" },
+      section("Problems right now", p && p.generated,
+        probs.length ? statusList(probs.map((x) => [x, "failed", ""]), "") : el("p", { class: "all-clear", text: p && !p.missing ? "All checks pass" : "Not checked yet" })),
+      section(d && d.table ? `Containers, ${run} of ${d.table.rows.length} running` : "Containers", d && d.generated,
+        d && d.installed === false ? el("p", { class: "empty", text: "Docker is not installed." }) :
+          statusList(d && d.table ? d.table.rows.map((r) => [r[0], r[1], `${r[1]}, CPU ${r[2]}, memory ${r[3]}`]) : [], "No containers."))));
+    out.push(section("Websites", w && w.generated,
+      statusList(w && w.table ? w.table.rows.map((r) => [r[0], r[1], `HTTP ${r[1]}, ${r[2]}, ${r[4]} requests a minute`]) : [], "No websites yet.")));
+    return [head("Overview", s && s.os ? `${s.os}, up ${duration(s.uptime)}` : ""), staleNote(s), el("div", { class: "stack" }, out)];
   },
 
   async containers() {
     const [d, l] = await Promise.all([load("docker"), load("container_logs")]);
     const names = l && l.logs ? Object.keys(l.logs).sort() : [];
-    return [head("Containers", d && d.table ? `${d.table.rows.length} containers` : ""), staleNote(d),
-      table("docker", d && d.table, { state: 1, empty: d && d.installed === false ? "Docker is not installed." : "No containers." }),
-      el("section", {}, el("h2", { text: "Container logs" }),
-        names.length ? tabbed("clogs", names.map((n) => ({ key: n, label: n, render: () => table("clog-" + n, l.logs[n], { mono: [1], pick: -1 }) })))
-          : el("p", { class: "empty", text: "No container logs collected yet." }))];
+    return [head("Docker", d && d.table ? `${d.table.rows.length} containers` : ""), staleNote(d),
+      el("div", { class: "stack" },
+        section("All containers", d && d.generated, table("docker", d && d.table, { state: 1, empty: d && d.installed === false ? "Docker is not installed." : "No containers." })),
+        section("Container logs", l && l.generated, names.length ? segmented("clogs", names.map((n) => ({ key: n, label: n, render: () => table("clog-" + n, l.logs[n], { mono: [1], pick: -1 }) })))
+          : el("p", { class: "empty", text: "No container logs collected yet." })))];
   },
 
   async security() {
-    const s = await load("security");
-    const t = (s && s.tables) || {};
-    const it = (key, label, opts) => ({ key, label, render: () => table("sec-" + key, t[key], opts) });
-    return [head("Security", "Last 24 hours"), staleNote(s), tabbed("security", [
-      it("banned", "Banned now", { empty: "Nobody is banned right now." }),
-      it("f2b", "fail2ban history", { pick: 2 }),
-      it("failed", "Failed logins", { pick: 2 }),
-      it("logins", "Successful logins"),
-      it("sudo", "sudo commands"),
-      it("sudo_failed", "sudo refused"),
-      it("firewall", "Firewall blocks"),
-      it("accounts", "Account changes"),
-      it("audit", "Audit", { state: 0, pick: 0 })])];
+    const s = await load("security"); const t = tablesOf(s);
+    const it = (key, lbl, opts) => ({ key, label: lbl, render: () => table("sec-" + key, t[key], opts) });
+    return [head("Security", "Last 24 hours"), staleNote(s), section("Security events", s && s.generated, segmented("security", [
+      it("banned", "Banned now", { empty: "Nobody is banned right now." }), it("f2b", "fail2ban", { pick: 2, state: 1 }),
+      it("failed", "Failed logins", { pick: 2 }), it("logins", "Logins"), it("sudo", "sudo"), it("sudo_failed", "sudo refused"),
+      it("firewall", "Firewall"), it("accounts", "Accounts"), it("audit", "Audit", { state: 0, pick: 0 })]))];
   },
 
   async logs() {
-    const s = await load("logs");
-    const t = (s && s.tables) || {};
-    const it = (key, label, opts) => ({ key, label, render: () => table("log-" + key, t[key], opts) });
-    return [head("Logs", "Last 24 hours, newest first"), staleNote(s), tabbed("logs", [
-      it("errors", "Errors"), it("kernel", "Kernel"), it("web", "Websites", { pick: 1 }),
-      it("docker", "Docker engine"), it("updates", "Updates"), it("tool", "server-manager")])];
+    const s = await load("logs"); const t = tablesOf(s);
+    const it = (key, lbl, opts) => ({ key, label: lbl, render: () => table("log-" + key, t[key], opts) });
+    return [head("Logs", "Last 24 hours, newest first"), staleNote(s), section("Logs", s && s.generated, segmented("logs", [
+      it("errors", "Errors"), it("kernel", "Kernel"), it("web", "Websites", { pick: 1 }), it("docker", "Docker"), it("updates", "Updates"), it("tool", "server-manager")]))];
   },
 
   async network() {
     const [p, w, s] = await Promise.all([load("ports"), load("websites"), load("security")]);
-    return [head("Network"), staleNote(p),
-      el("section", {}, el("h2", { text: "Ports in use" }), table("ports", p && p.table, { pick: 3 })),
-      el("section", {}, el("h2", { text: "Websites" }), table("websites", w && w.table, { state: 1, pick: -1 })),
-      el("section", {}, el("h2", { text: "Blocked by the firewall" }), table("net-fw", s && s.tables && s.tables.firewall, { pick: 1, empty: "Nothing was blocked, or firewall logging is off." }))];
+    return [head("Network"), staleNote(p), el("div", { class: "stack" },
+      section("Ports in use", p && p.generated, table("ports", p && p.table, { pick: 3 })),
+      section("Websites", w && w.generated, table("websites", w && w.table, { state: 1, pick: -1 })),
+      section("Blocked by the firewall", s && s.generated, table("net-fw", tablesOf(s).firewall, { pick: 1, empty: "Nothing was blocked, or firewall logging is off." })))];
   },
 
   async system() {
     const [m, top] = await Promise.all([load("maintenance"), load("top")]);
-    const t = Object.assign({}, (m && m.tables) || {}, { top: top && top.table });
+    const t = Object.assign({}, tablesOf(m), { top: top && top.table });
     const f = (m && m.facts) || {};
-    const it = (key, label, opts) => ({ key, label, render: () => table("sys-" + key, t[key], opts) });
+    const it = (key, lbl, opts) => ({ key, label: lbl, render: () => table("sys-" + key, t[key], opts) });
     return [head("System", f.os || ""), staleNote(m),
-      el("div", { class: "facts" },
-        el("span", {}, "Security updates waiting ", el("b", { text: f.updates_security ?? "-" })),
-        el("span", {}, "All updates waiting ", el("b", { text: f.updates_total ?? "-" })),
-        el("span", {}, "Automatic updates ", el("b", { text: f.auto_updates ?? "-" })),
-        el("span", {}, "Failed services ", el("b", { text: f.failed_units ?? "-" }))),
-      el("section", {}, tabbed("system", [
-        it("updates", "Waiting updates"), it("failed", "Failed services"), it("backups", "Backups", { state: 2 }),
-        it("certificates", "Certificates"), it("boots", "Reboots"), it("packages", "Installed or updated", { pick: 1 }), it("top", "Processes", { pick: -1 })]))];
+      el("div", { class: "pills" },
+        el("span", { class: "pill" + (Number(f.updates_security) > 0 ? " warn" : "") }, "Security updates ", el("b", { text: f.updates_security ?? "-" })),
+        el("span", { class: "pill" }, "All updates ", el("b", { text: f.updates_total ?? "-" })),
+        el("span", { class: "pill" }, "Automatic updates ", el("b", { text: f.auto_updates ?? "-" })),
+        el("span", { class: "pill" + (Number(f.failed_units) > 0 ? " warn" : "") }, "Failed services ", el("b", { text: f.failed_units ?? "-" }))),
+      el("div", { class: "stack" },
+        section("Processes", top && top.generated, table("sys-top", t.top, { pick: -1 })),
+        section("Maintenance", m && m.generated, segmented("system", [
+          it("updates", "Updates"), it("failed", "Failed services"), it("backups", "Backups", { state: 2 }),
+          it("certificates", "Certificates"), it("boots", "Reboots"), it("packages", "Installed", { pick: 1 })])))];
   },
 
   async sessions() {
@@ -746,9 +808,9 @@ const pages = {
     const act = s ? { columns: ["USER", "FROM", "VIA", "SINCE", "LAST SEEN", "BROWSER"], rows: s.active.map((x) => [x.user, x.ip, x.via, clock(x.created), ago(x.seen), browser(x.agent || "")]) } : null;
     const names = { login: "signed in", logout: "signed out", login_failed: "wrong password", blocked: "blocked: too many tries", expired: "session expired" };
     const hist = s ? { columns: ["TIME", "EVENT", "USER", "FROM", "VIA"], rows: s.history.map((x) => [clock(x.time), names[x.event] || x.event, x.user, x.ip, x.via]) } : null;
-    return [head("Sign-ins", "Sign-ins to this dashboard. Accounts are managed in the server-manager menu."),
-      el("section", {}, el("h2", { text: "Signed in now" }), table("sess", act, { pick: 0 })),
-      el("section", {}, el("h2", { text: "Sign-in history" }), table("hist", hist, { pick: 1, state: 1 }))];
+    return [head("Sign-ins", "Accounts are managed in the server-manager menu."), el("div", { class: "stack" },
+      section("Signed in now", s && s.now, table("sess", act, { pick: 0 })),
+      section("Sign-in history", s && s.now, table("hist", hist, { pick: 1, state: 1 })))];
   },
 };
 
@@ -758,11 +820,18 @@ async function render(first) {
   const y = window.scrollY;
   try {
     const nodes = await pages[state.page]();
-    // Keep what the reader typed into a filter box while the data refreshes
+    // Replacing an open menu would close it under the reader's finger: wait for the next round
+    if (!first && document.activeElement && document.activeElement.tagName === "SELECT" && main.contains(document.activeElement)) return;
+    // The new page replaces the old one; the reader keeps their place: the search box
+    // they type in (with the caret), the scroll position, tabs and filters (in state)
     const active = document.activeElement;
-    const typing = active && active.tagName === "INPUT" && main.contains(active);
-    if (typing && !first) return;
+    const typing = active && active.matches && active.matches("input[data-table]") && main.contains(active)
+      ? { id: active.dataset.table, start: active.selectionStart, end: active.selectionEnd } : null;
     main.replaceChildren(...nodes.filter(Boolean));
+    if (typing) {
+      const again = main.querySelector(`input[data-table="${CSS.escape(typing.id)}"]`);
+      if (again) { again.focus({ preventScroll: true }); try { again.setSelectionRange(typing.start, typing.end); } catch { /* not a text field */ } }
+    }
     if (!first) window.scrollTo(0, y);
   } catch (e) {
     if (e.message !== "signed out") main.replaceChildren(el("p", { class: "stale-note", text: "The dashboard could not load: " + e.message }));
@@ -771,10 +840,7 @@ async function render(first) {
   if (s && !s.missing) {
     $("#host").textContent = s.host;
     document.title = s.host + " dashboard";
-    const stale = Date.now() / 1000 - s.generated > 180;
-    $("#live").classList.toggle("stale", stale);
-    $("#live").title = stale ? "Data is not being updated" : "Data is current";
-    $("#updated").textContent = "Updated " + ago(s.generated);
+    $("#fresh").replaceWith(Object.assign(fresh(s.generated), { id: "fresh" }));
   }
 }
 function go() {
@@ -789,8 +855,8 @@ function go() {
 }
 function schedule() {
   clearInterval(state.timer);
-  const every = state.page === "overview" ? 5000 : state.page === "sessions" ? 15000 : 10000;
-  state.timer = setInterval(() => { if (!document.hidden && !$("#app").hidden) render(false); }, every);
+  // Every page refreshes every 5 seconds, but not while the tab is hidden
+  state.timer = setInterval(() => { if (!document.hidden && !$("#app").hidden) render(false); }, 5000);
 }
 
 function showLogin(msg) {
@@ -800,7 +866,7 @@ function showLogin(msg) {
   $("#login-error").textContent = msg || "";
   setTimeout(() => $("#u").focus(), 0);
 }
-async function showApp() {
+function showApp() {
   $("#login").hidden = true;
   $("#app").hidden = false;
   go();
@@ -825,6 +891,7 @@ $("#logout").addEventListener("click", async () => {
 });
 window.addEventListener("hashchange", go);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("#app").hidden) render(false); });
+phone.addEventListener("change", () => { if (!$("#app").hidden) render(false); });
 
 (async () => {
   try { const me = await api("/api/me"); state.user = me.user; showApp(); }

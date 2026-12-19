@@ -81,8 +81,9 @@ for (const [tag, w, h, scale, mobile] of [["desk", 1366, 900, 1, false], ["phone
   }
 }
 
-// Behaviour checks, at phone size
-await go("logs");
+// Behaviour checks, at phone size. The Docker log always has many rows, so it has a search box
+const dockerLogs = async () => { await go("logs"); await ev(`(() => { const b = document.querySelector('.segmented button[data-key="docker"]'); b && b.click(); return 1; })()`); await sleep(500); };
+await dockerLogs();
 await ev(`(() => { const i = document.querySelector('input[type=search]'); i.focus(); i.value = 'kernel'; i.dispatchEvent(new Event('input')); return 1; })()`);
 const before = requests.filter((r) => r.url.includes("/api/data/logs")).length;
 await sleep(6000);
@@ -90,8 +91,14 @@ const kept = await ev(`(() => { const a = document.activeElement; return { searc
 check("refresh keeps filter", kept.search && kept.value === "kernel" && requests.filter((r) => r.url.includes("/api/data/logs")).length > before, JSON.stringify(kept));
 
 // A refresh must not close a value filter the reader has open
-await go("logs");
-const hasSelect = await ev(`(() => { const s = document.querySelector('.tools select'); if (!s) return false; s.focus(); window.__sel = s; return true; })()`);
+// Which tables have a value menu depends on the data, so look through the tabs for one
+let hasSelect = false;
+for (const p of ["logs", "security", "system"]) {
+  await go(p);
+  hasSelect = await ev(`(async () => { for (const b of [null, ...document.querySelectorAll('.segmented button')]) { if (b) { b.click(); await new Promise(r => setTimeout(r, 200)); }
+    const s = document.querySelector('.tools select'); if (s) { s.focus(); window.__sel = s; return true; } } return false; })()`);
+  if (hasSelect) break;
+}
 await sleep(6000);
 check("refresh keeps an open filter menu", hasSelect && (await ev(`document.activeElement === window.__sel`)) === true, hasSelect ? "" : "no filter menu on the page");
 // The system page is long (40 processes), so it can be scrolled for real

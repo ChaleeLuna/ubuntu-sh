@@ -3,6 +3,9 @@
 #   tests/run.sh                 both 24.04 and 26.04
 #   tests/run.sh 26.04           one release
 #   KEEP=yes tests/run.sh        keep the VMs afterwards
+# The look and behaviour of the web dashboard are checked from this Mac with headless Chrome:
+#   KEEP=yes tests/run.sh 26.04, then: ssh -fN -L 18765:127.0.0.1:8765 ubuntu@VM_IP
+#   node tests/webui-ui.mjs /tmp/shots     (prints ok/FAIL per check, saves screenshots)
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 releases=("${@:-24.04 26.04}"); [[ $# -eq 0 ]] && releases=(24.04 26.04)
