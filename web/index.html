@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex, nofollow">
+<title>Server dashboard</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <form id="login-form" class="login-panel" autocomplete="on">
+    <h1 class="login-title">Server dashboard</h1>
+    <p class="login-note">A read-only view. Nothing on the server can be changed from here.</p>
+    <label for="u">Username</label>
+    <input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <label for="p">Password</label>
+    <input id="p" name="password" type="password" autocomplete="current-password" required>
+    <p id="login-error" class="login-error" role="alert"></p>
+    <button type="submit" id="login-button">Sign in</button>
+  </form>
+</div>
+
+<div id="app" class="app" hidden>
+  <header class="top">
+    <div class="host"><span id="host">server</span><span id="live" class="live" title="Data is current"></span></div>
+    <div class="top-right"><span id="updated" class="updated"></span><button id="logout" class="link-button" type="button">Sign out</button></div>
+  </header>
+  <nav class="nav" aria-label="Sections">
+    <a href="#overview" data-page="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h16M6 14l4-5 3 3 5-6"/></svg><span>Overview</span></a>
+    <a href="#containers" data-page="containers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v4H4zM4 13h16v4H4z"/></svg><span>Containers</span></a>
+    <a href="#security" data-page="security"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg><span>Security</span></a>
+    <a href="#logs" data-page="logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6zM9 8h6M9 12h6M9 16h4"/></svg><span>Logs</span></a>
+    <a href="#network" data-page="network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16M7 7l10 10M17 7L7 17"/></svg><span>Network</span></a>
+    <a href="#system" data-page="system"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span>System</span></a>
+    <a href="#sessions" data-page="sessions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c1-4 4-6 8-6s7 2 8 6"/></svg><span>Sign-ins</span></a>
+  </nav>
+  <main id="main" class="main" tabindex="-1"></main>
+</div>
+<noscript>This dashboard needs JavaScript.</noscript>
+</body>
+</html>

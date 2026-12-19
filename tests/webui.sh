@@ -1,0 +1,24 @@
+cd /home/ubuntu; . ./new.sh; apt-get update -qq; apt-get install -y shellcheck jq >/dev/null 2>&1; shellcheck -S warning new.sh && echo "shellcheck clean"; install -m 755 new.sh /usr/local/sbin/server-manager
+do_install_docker >/dev/null 2>&1; do_install_nginx >/dev/null 2>&1; do_install_fail2ban >/dev/null 2>&1; docker run -d --name web1 --restart unless-stopped nginx:alpine >/dev/null 2>&1; docker run -d --name crashy --restart on-failure:2 alpine sh -c 'echo boom; exit 3' >/dev/null 2>&1
+do_add_site demo.test "" static /var/www/demo.test 10m >/dev/null 2>&1
+t(){ local n=$1; shift; if "$@" >/tmp/o 2>&1; then echo "ok   $n"; else echo "FAIL $n"; tail -8 /tmp/o; fi; }
+t install do_web_install; printf '%s' 'Correct-horse-battery-9' | do_web_user_set admin; cut -c1-40 $WEB_DIR/users; ls -l $WEB_DIR/users | awk '{print $1, $3, $4}'
+sleep 75; ls $WEB_DIR/data; for f in $WEB_DIR/data/*.json; do jq -e . $f >/dev/null || echo "BAD JSON $f"; done
+P=$(web_port); B=http://127.0.0.1:$P; c(){ curl -s -o /dev/null -w '%{http_code}' "$@"; }
+echo "page: $(c $B/)  csp: $(curl -sI $B/ | grep -ci content-security-policy)  no-login data: $(c $B/api/data/system)"
+for i in 1 2 3 4 5; do c -X POST -H 'Content-Type: application/json' -d '{"username":"admin","password":"nope"}' $B/api/login >/dev/null; done
+echo "6th try (want 429): $(c -X POST -d '{"username":"admin","password":"Correct-horse-battery-9"}' $B/api/login)"
+echo "other address via proxy header (want 200): $(c -c /tmp/cj -X POST -H 'X-Forwarded-For: 100.64.0.9' -d '{"username":"admin","password":"Correct-horse-battery-9"}' $B/api/login)"
+grep -o 'sm_session[^;]*' /tmp/cj | head -c 20; echo
+echo "me: $(curl -s -b /tmp/cj $B/api/me)"
+for n in system docker top ports websites problems security logs container_logs maintenance; do printf '%s %s  ' $n "$(c -b /tmp/cj $B/api/data/$n)"; done; echo
+echo "traversal: $(c -b /tmp/cj "$B/api/data/..%2Fusers") $(c -b /tmp/cj $B/api/data/users) $(c -b /tmp/cj "$B/api/data/../web/users")  evil origin: $(c -b /tmp/cj -X POST -H 'Origin: https://evil.example' $B/api/logout)  PUT: $(c -X PUT $B/api/data/system)"
+echo "sessions api: $(curl -s -b /tmp/cj $B/api/sessions | jq -c '{active: (.active|length), history: [.history[].event] | unique}')"
+jq -c '{cpu, mem: .mem.used, disks: (.disks|length), host, time}' $WEB_DIR/data/system.json; jq -c '[.table.rows[] | .[0:3]]' $WEB_DIR/data/docker.json
+jq -c '.tables | map_values(.rows | length)' $WEB_DIR/data/security.json; jq -c '.tables | map_values(.rows | length)' $WEB_DIR/data/logs.json; jq -c '.facts, (.tables | map_values(.rows | length))' $WEB_DIR/data/maintenance.json
+jq -c '.items' $WEB_DIR/data/problems.json; jq -c '.logs | keys' $WEB_DIR/data/container_logs.json
+echo "revoke: "; web_revoke all; sleep 2; echo "after revoke (want 401): $(c -b /tmp/cj $B/api/me)"
+ps -o user=,args= -C python3 | head -2; systemd-analyze security $WEB_UNIT 2>/dev/null | tail -1
+sudo -u $WEB_USER cat /etc/shadow >/dev/null 2>&1 && echo "BAD: web user reads shadow" || echo "web user cannot read /etc/shadow"
+sudo -u $WEB_USER docker ps >/dev/null 2>&1 && echo "BAD: web user uses docker" || echo "web user cannot use docker"
+ps -o pcpu=,rss= -C python3; top -b -n1 -p $(systemctl show -p MainPID --value $WEB_COLLECT_UNIT) | tail -1 | awk '{print "collector cpu", $9, "%"}'

@@ -202,15 +202,75 @@ recent_logins() {
   echo "Logged in now:"; who; echo; echo "Accepted SSH logins (7 days):"
   journalctl -q --since -7d -t sshd -t sshd-session --no-pager -o short 2>/dev/null | grep Accepted | tail -n 40 | tac
 }
+# --- root ----------------------------------------------------------------------
+# Sorts before the hardening file, so this setting wins over it and over cloud-init.
+readonly SSH_ROOT_FILE="/etc/ssh/sshd_config.d/00-server-manager-root.conf"
+root_ssh_blocked() { [[ $(sshd_value permitrootlogin) == no ]]; }
+root_password_state() { case $(passwd -S root 2>/dev/null | awk '{ print $2 }') in L) echo locked ;; P) echo set ;; NP) echo empty ;; *) echo unknown ;; esac; }
+root_status() { echo "SSH login: $(root_ssh_blocked && echo blocked || echo "ALLOWED ($(sshd_value permitrootlogin))").  Password: $(root_password_state)"; }
+do_root_ssh() { # block | keyonly | allow (= back to the system's own setting)
+  case $1 in
+    allow) rm -f "${SSH_ROOT_FILE:?}" ;;
+    block) printf '# Managed by server-manager: root may not log in over SSH; administrators use sudo\nPermitRootLogin no\n' >"$SSH_ROOT_FILE" ;;
+    keyonly) printf '# Managed by server-manager: root logs in with a key only\nPermitRootLogin prohibit-password\n' >"$SSH_ROOT_FILE" ;;
+  esac
+  [[ -f $SSH_ROOT_FILE ]] && chmod 600 "$SSH_ROOT_FILE"
+  mkdir -p /run/sshd
+  if sshd -t && reload_sshd; then info "Root login over SSH: $(sshd_value permitrootlogin)"; return 0; fi
+  rm -f "${SSH_ROOT_FILE:?}"; reload_sshd; err "sshd rejected the change; it was undone"; return 1
+}
+do_root_password() { # lock|unlock
+  if [[ $1 == lock ]]; then passwd -l root >/dev/null && info "The root password is locked: no 'su -' and no password login as root. sudo still works."; return; fi
+  passwd -u root >/dev/null 2>&1
+  if [[ $(root_password_state) == set ]]; then info "The root password works again."; return 0; fi
+  err "root has no password to unlock. Set one with: sudo passwd root"; return 1
+}
+# Same safety net as hardening: someone else must be able to get in, and the change
+# undoes itself unless a second login is confirmed within 5 minutes.
+wizard_root_ssh() {
+  local a
+  if root_ssh_blocked; then
+    ui_yesno "Allow root" "Allow root to log in over SSH again (with a key only, never with a password)?\n\nNot recommended: administrators should log in as themselves and use sudo." || return
+    run_screen "Allow root login with a key" do_root_ssh keyonly
+    return
+  fi
+  a=$(admins_with_keys | paste -sd' ')
+  [[ -n $a ]] || { ui_msg "Not safe yet" "No administrator has both an SSH key and a password for sudo, so nobody could get in as an administrator after root is blocked.\n\nCreate one first: User & Group Management > Create administrator (sudo)."; return; }
+  ui_yesno "Block root over SSH" "Root will no longer log in over SSH. Administrators log in as themselves and use sudo: $a\n\nKeep this session open. Unless you confirm a working login within 5 minutes, it is undone automatically. Continue?" || return
+  guard_start srvmgr-root-rollback "rm -f $SSH_ROOT_FILE; systemctl try-reload-or-restart ssh" || { ui_msg "Error" "Could not schedule the automatic rollback. Nothing was changed."; return; }
+  if ! run_screen "Block root login over SSH" do_root_ssh block; then guard_keep srvmgr-root-rollback; return; fi
+  if ui_yesno "Test now" "Open a SECOND terminal and log in as an administrator, then run 'sudo -v':\n\n  $(ssh_hint "${a%% *}")\n\nDid the login and sudo work?\nYes = keep it.   No = undo now."; then
+    if guard_keep srvmgr-root-rollback; then ui_msg "Done" "Root can no longer log in over SSH."; else ui_msg "Undone" "The 5 minutes had passed, so it was undone. Run it again."; fi
+  else guard_keep srvmgr-root-rollback; do_root_ssh allow >/dev/null; ui_msg "Undone" "Root may log in over SSH as before."; fi
+}
+wizard_root_password() {
+  local a
+  if [[ $(root_password_state) == locked ]]; then
+    ui_yesno "Unlock root password" "Allow the root password again ('su -' and the provider's web console)?" && run_screen "Unlock the root password" do_root_password unlock; return
+  fi
+  a=$(admins_with_keys | paste -sd' ')
+  [[ -n $a ]] || { ui_msg "Not safe yet" "Create an administrator with an SSH key and a sudo password first (User & Group Management)."; return; }
+  ui_yesno "Lock root password" "Nobody can log in as root with a password any more: not with 'su -', not on the provider's web console. Administrators ($a) keep using sudo.\n\nIf every administrator loses access, you need the provider's recovery mode. Continue?" && run_screen "Lock the root password" do_root_password lock
+}
+menu_root() {
+  local c
+  while c=$(ui_menu "Disable root" "$(root_status)" \
+      ssh "Root login over SSH - $(root_ssh_blocked && echo "blocked (choose to allow)" || echo "allowed (choose to block)")" \
+      password "Root password (su, web console) - $(root_password_state)$([[ $(root_password_state) == locked ]] && echo " (choose to unlock)" || echo " (choose to lock)")"); do
+    case $c in ssh) wizard_root_ssh ;; password) wizard_root_password ;; esac
+  done
+}
 menu_ssh() {
   local c u
   while c=$(ui_menu "SSH Management" "Port $(sshd_value port)   Root login: $(sshd_value permitrootlogin)   Passwords: $(sshd_value passwordauthentication)" \
+      root     "Disable root: SSH login and password - $(root_ssh_blocked && echo "SSH blocked" || echo "SSH allowed")" \
       port     "Change the SSH port" \
       users    "Choose who may not log in over SSH" \
       key      "Add an SSH key to a user" \
       harden   "Harden SSH (keys only, no root)" \
       undo     "Undo SSH hardening"); do
     case $c in
+      root) menu_root ;;
       port) wizard_ssh_port ;;
       users) wizard_ssh_users ;;
       key) u=$(pick_user) && wizard_key "$u" ;;

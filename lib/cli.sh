@@ -106,11 +106,11 @@ menu_main() {
       1 "Live Status (CPU, RAM, websites right now)" 2 "App Management" 3 "Docker Management" 4 "Database Management (PostgreSQL)" \
       5 "Website & Domain Management (Nginx, Cloudflare, Tailscale)" 6 "Network Tests (DNS, speed, route, certificates)" 7 "Port Management" \
       8 "Security (firewall, updates, scans)" 9 "SSH Management" 10 "User & Group Management" 11 "Monitoring (dashboards, log sizes, services)" \
-      12 "Log Viewer (sudo history, logins, errors, network, apps)" 13 "Alerts & Notifications" 14 "Disk Management" 15 "RAM Management" \
-      16 "Performance Optimization" 17 "System Settings & Maintenance"); do
+      12 "Web Dashboard (read-only, phone and PC)" 13 "Log Viewer (sudo history, logins, errors, network, apps)" 14 "Alerts & Notifications" \
+      15 "Disk Management" 16 "RAM Management" 17 "Performance Optimization" 18 "System Settings & Maintenance"); do
     case $c in
       1) live_status ;; 2) menu_apps ;; 3) menu_docker ;; 4) menu_postgres ;; 5) menu_cat_web ;; 6) menu_network ;; 7) menu_ports ;; 8) menu_security ;; 9) menu_ssh ;;
-      10) menu_users ;; 11) menu_cat_monitor ;; 12) menu_logview ;; 13) menu_alerts ;; 14) menu_disk ;; 15) menu_ram ;; 16) menu_optimize ;; 17) menu_cat_system ;;
+      10) menu_users ;; 11) menu_cat_monitor ;; 12) menu_web ;; 13) menu_logview ;; 14) menu_alerts ;; 15) menu_disk ;; 16) menu_ram ;; 17) menu_optimize ;; 18) menu_cat_system ;;
     esac
   done
   clear
@@ -151,6 +151,7 @@ main() {
       case ${2:-} in run|all) backup_run all ;; docker|web|system) backup_run "$2" ;; db) [[ ${3:-} =~ $DB_FILE_REGEX ]] || { usage >&2; return 2; }; backup_run db "$3" ;; *) usage >&2; return 2 ;; esac
       return ;;
     install) do_self_install; return ;;
+    web-collect) web_collect; return ;;
     alerts) [[ ${2:-} == check ]] || { usage >&2; return 2; }; alerts_check; return ;;
     ssh-undo) do_unharden_ssh; return ;;
     ssh-port-undo) do_undo_ssh_port; return ;;

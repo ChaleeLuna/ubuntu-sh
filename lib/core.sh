@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-readonly SM_VERSION="2.1.0"
+readonly SM_VERSION="2.3.0"
 readonly BIN_PATH="/usr/local/sbin/server-manager"
 readonly CONF_DIR="/etc/server-manager"
 readonly SITES_DIR="$CONF_DIR/sites"

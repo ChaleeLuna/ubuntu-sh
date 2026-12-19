@@ -175,12 +175,21 @@ do_enable_ufw() {
   ufw allow 80/tcp comment 'HTTP'; ufw allow 443/tcp comment 'HTTPS'
   ufw default deny incoming && ufw default allow outgoing && ufw --force enable
 }
+# Addresses fail2ban never bans: your own, so a few wrong logins cannot lock you out.
+f2b_trusted() { conf_get "$CONF_DIR/main.conf" F2B_TRUSTED; }
+# Where the SSH sessions open right now come from (usually you)
+ssh_peers() {
+  local p; for p in $(ssh_ports); do ss -Htn state established "( sport = :$p )" 2>/dev/null | awk '{ print $4 }'; done |
+    sed -E 's/^\[?(::ffff:)?//; s/\]?:[0-9]+$//' | grep -vE '^(127\.|::1$)' | sort -u
+}
+valid_ip_or_net() { [[ $1 =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ || $1 =~ ^[0-9a-fA-F:]+(/[0-9]{1,3})?$ ]]; }
 do_install_fail2ban() {
+  local t ip; t=$(f2b_trusted)
   apt_install fail2ban || return 1
   cat >/etc/fail2ban/jail.d/server-manager.local <<EOF
 # Managed by server-manager
 [DEFAULT]
-ignoreip = 127.0.0.1/8 ::1
+ignoreip = 127.0.0.1/8 ::1$(have tailscale && echo " 100.64.0.0/10 fd7a:115c:a1e0::/48")${t:+ $t}
 bantime = 1h
 findtime = 10m
 maxretry = 5
@@ -194,7 +203,10 @@ port = $(ssh_ports | paste -sd,)
 EOF
   fail2ban-client -t || return 1
   systemctl enable fail2ban && systemctl restart fail2ban || return 1
-  sleep 2; fail2ban-client status sshd
+  sleep 2
+  # Bans from before (also from the first start right after the package was installed) are lifted for trusted addresses
+  for ip in $t; do [[ $ip == */* ]] || fail2ban-client unban "$ip" >/dev/null 2>&1; done
+  fail2ban-client status sshd; echo; echo "Never banned: 127.0.0.1 ::1$(have tailscale && echo " Tailscale devices")${t:+ $t}"
 }
 wizard_enable_ufw() {
   ui_yesno "Enable firewall" "Allow SSH ($(ssh_ports | paste -sd' ')), 80 and 443, and block all other incoming traffic?\n\nIf you do not confirm within 5 minutes, the firewall is switched off again.\n\nNote: ports published by Docker bypass UFW. Bind them to 127.0.0.1." yes || return
@@ -229,6 +241,33 @@ menu_firewall() {
     esac
   done
 }
+wizard_fail2ban() {
+  local p ip t
+  p=$(ssh_peers); t=" $(f2b_trusted) "
+  for ip in $p; do
+    [[ $t == *" $ip "* ]] && continue
+    ui_yesno "Your address" "You are connected from $ip.\n\nAdd it to the addresses fail2ban never bans, so a few wrong logins cannot lock you out?\n\n(If your internet provider changes your address, add the new one later in 'Addresses fail2ban never bans'.)" yes &&
+      conf_set "$CONF_DIR/main.conf" F2B_TRUSTED "$(f2b_trusted | xargs) $ip"
+  done
+  run_screen "Set up fail2ban" do_install_fail2ban
+}
+menu_f2b_trusted() {
+  local c v l
+  while c=$(ui_menu "Never banned" "Trusted: $(f2b_trusted | grep . || echo none)$(have tailscale && echo ", Tailscale devices").  Connected now from: $(ssh_peers | paste -sd' ' | grep . || echo -)" \
+      add "Add an address or network (for example 203.0.113.5 or 203.0.113.0/24)" me "Add the address I am connected from" remove "Remove one"); do
+    case $c in
+      add) v=$(ui_input "Trusted address" "IP address or network:") || continue
+        valid_ip_or_net "$v" || { ui_msg "Invalid" "That is not an IP address or network."; continue; }
+        conf_set "$CONF_DIR/main.conf" F2B_TRUSTED "$(f2b_trusted | xargs) $v" ;;
+      me) v=$(ssh_peers | paste -sd' '); [[ -n $v ]] || { ui_msg "Not found" "No SSH session was found."; continue; }
+        conf_set "$CONF_DIR/main.conf" F2B_TRUSTED "$(echo "$(f2b_trusted) $v" | tr ' ' '\n' | sed '/^$/d' | sort -u | paste -sd' ')" ;;
+      remove) l=$(f2b_trusted | tr ' ' '\n' | sed '/^$/d; s/$/\ttrusted/') ; [[ -n $l ]] || continue
+        v=$(ui_pick "Remove" "Ban this address again when it guesses wrong:" <<<"$l") || continue
+        conf_set "$CONF_DIR/main.conf" F2B_TRUSTED "$(f2b_trusted | tr ' ' '\n' | grep -vxF "$v" | paste -sd' ')" ;;
+    esac
+    have fail2ban-client && [[ -f /etc/fail2ban/jail.d/server-manager.local ]] && run_screen "Apply to fail2ban" do_install_fail2ban
+  done
+}
 menu_security() {
   local c ip
   while c=$(ui_menu "Security" "Run the audit first, then fix what it reports" \
@@ -237,6 +276,7 @@ menu_security() {
       rules    "Manage firewall rules" \
       fail2ban "Install or reset fail2ban for SSH" \
       banned   "Show and unban addresses blocked by fail2ban" \
+      trusted  "Addresses fail2ban never bans (yours)" \
       blockip  "Block an address for good" \
       lynis    "Deep security check of the whole system (Lynis)" \
       lynisrep "Last Lynis report" \
@@ -246,7 +286,8 @@ menu_security() {
       audit) clear; echo "Checking..."; security_audit | sed 's/\x1b\[[0-9;]*m//g' | ui_text "Security audit" ;;
       ufw) wizard_enable_ufw ;;
       rules) menu_firewall ;;
-      fail2ban) run_screen "Set up fail2ban" do_install_fail2ban ;;
+      fail2ban) wizard_fail2ban ;;
+      trusted) menu_f2b_trusted ;;
       banned)
         systemctl is-active --quiet fail2ban || { ui_msg "fail2ban" "fail2ban is not running."; continue; }
         ip=$(fail2ban-client get sshd banip 2>/dev/null | tr ' ' '\n' | sed '/^$/d; s/$/\tblocked/' | ui_pick "Blocked addresses" "Select one to unban") || continue
