@@ -26,3 +26,19 @@ ps -o user=,args= -C python3 | head -2; systemd-analyze security $WEB_UNIT 2>/de
 sudo -u $WEB_USER cat /etc/shadow >/dev/null 2>&1 && echo "BAD: web user reads shadow" || echo "web user cannot read /etc/shadow"
 sudo -u $WEB_USER docker ps >/dev/null 2>&1 && echo "BAD: web user uses docker" || echo "web user cannot use docker"
 ps -o pcpu=,rss= -C python3; top -b -n1 -p $(systemctl show -p MainPID --value $WEB_COLLECT_UNIT) | tail -1 | awk '{print "collector cpu", $9, "%"}'
+echo "=== uninstall"
+PW='Correct-horse-battery-9'; login(){ curl -s -o /dev/null -w '%{http_code}' -X POST -d "{\"username\":\"admin\",\"password\":\"$PW\"}" "http://127.0.0.1:$(web_port)/api/login"; }
+do_web_install >/dev/null 2>&1; printf '%s' "$PW" | do_web_user_set admin
+do_web_uninstall keep >/dev/null 2>&1
+if ! systemctl cat server-manager-web >/dev/null 2>&1 && [[ ! -d $WEB_LIB ]] && grep -q '^admin:' "$WEB_DIR/users" 2>/dev/null; then
+  do_web_install >/dev/null 2>&1; sleep 2; [[ $(login) == 200 ]] && echo "ok   keep" || echo "FAIL keep: old password refused after reinstall"
+else echo "FAIL keep: $(systemctl cat server-manager-web >/dev/null 2>&1 && echo unit-left) $([[ -d $WEB_LIB ]] && echo files-left) $(grep -c '^admin:' "$WEB_DIR/users" 2>/dev/null || echo accounts-gone)"; fi
+do_web_uninstall purge >/dev/null 2>&1
+if [[ -z $(web_leftovers 2>/dev/null) ]] && ! getent passwd srvmgr-web >/dev/null && ! port_in_use 8765 && type web_leftovers >/dev/null 2>&1; then echo "ok   purge"; else echo "FAIL purge: $(web_leftovers 2>&1 | paste -sd,)"; fi
+do_web_install >/dev/null 2>&1; printf '%s' "$PW" | do_web_user_set admin; rm -f "$WEB_LIB/VERSION"
+bash /home/ubuntu/new.sh install >/dev/null 2>&1; sleep 2
+[[ $(web_version 2>/dev/null) == "$SM_VERSION" && $(login) == 200 ]] && echo "ok   old version" || echo "FAIL old version: version=$(web_version 2>&1) login=$(login)"
+do_web_uninstall purge >/dev/null 2>&1; userdel srvmgr-web 2>/dev/null; useradd --system --no-create-home --shell /usr/sbin/nologin srvmgr-web; install -d "$WEB_STATE"
+l1=$(uninstall_list 2>/dev/null | grep -c '^webui:dashboard'); /usr/local/sbin/server-manager web-uninstall purge >/tmp/wu.out 2>&1; rc=$?
+if (( l1 == 1 && rc == 0 )) && ! getent passwd srvmgr-web >/dev/null && [[ ! -d $WEB_STATE ]]; then echo "ok   leftovers only"
+else echo "FAIL leftovers only: listed=$l1 rc=$rc user=$(getent passwd srvmgr-web | cut -d: -f1) state=$([[ -d $WEB_STATE ]] && echo left) $(tail -2 /tmp/wu.out | tr '\n' ' ')"; fi

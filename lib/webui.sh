@@ -164,6 +164,8 @@ do_web_install() {
   install -d -m 750 -o root -g "$WEB_USER" "$WEB_DIR" "$WEB_DIR/data"
   [[ -f $WEB_DIR/users ]] || install -m 640 -o root -g "$WEB_USER" /dev/null "$WEB_DIR/users"
   install -d -m 700 -o "$WEB_USER" -g "$WEB_USER" "$WEB_STATE"
+  chown -R "$WEB_USER:$WEB_USER" "$WEB_STATE"      # kept from an earlier install, perhaps of another user id
+  echo "$SM_VERSION" >"$WEB_LIB/VERSION"
   cat >"/etc/systemd/system/$WEB_UNIT.service" <<EOF
 [Unit]
 Description=Server Manager web dashboard (read-only)
@@ -219,13 +221,37 @@ EOF
   port_in_use "$(web_port)" || { err "The dashboard did not start:"; journalctl -u "$WEB_UNIT" -n 8 --no-pager -o cat; return 1; }
   log "Web dashboard installed"; info "The dashboard runs on 127.0.0.1:$(web_port)"
 }
-do_web_uninstall() {
-  have tailscale && web_ts_on && tailscale serve --https=443 off >/dev/null 2>&1
-  systemctl disable --now "$WEB_UNIT" "$WEB_COLLECT_UNIT" 2>/dev/null
+# Every part of a dashboard that exists, whatever version installed it. Empty = nothing.
+web_leftovers() {
+  local f
+  for f in "/etc/systemd/system/$WEB_UNIT.service" "/etc/systemd/system/$WEB_COLLECT_UNIT.service" "$WEB_LIB" "$WEB_DIR" "$WEB_STATE"; do [[ -e $f ]] && echo "$f"; done
+  getent passwd "$WEB_USER" >/dev/null && echo "user $WEB_USER"
+  web_ts_mine && echo "Tailscale HTTPS share"
+  return 0
+}
+web_version() { cat "$WEB_LIB/VERSION" 2>/dev/null || echo unknown; }     # 2.3.0 wrote no file
+# A Tailscale HTTPS share that leads to the dashboard (not one made for something else)
+web_ts_mine() { have tailscale && tailscale serve status --json 2>/dev/null | jq -e --arg t "127.0.0.1:$(web_port)" '[.Web // {} | .[] | .Handlers // {} | .[] | .Proxy // "" | select(contains($t))] | length > 0' >/dev/null 2>&1; }
+do_web_uninstall() { # keep | purge ; keep leaves the accounts and the sign-in history for a reinstall
+  local mode=${1:-keep}
+  web_ts_mine && tailscale serve --https=443 off >/dev/null 2>&1 && info "Stopped sharing it through Tailscale"
+  systemctl disable --now "$WEB_UNIT" "$WEB_COLLECT_UNIT" >/dev/null 2>&1
   rm -f "/etc/systemd/system/$WEB_UNIT.service" "/etc/systemd/system/$WEB_COLLECT_UNIT.service"; systemctl daemon-reload
-  rm -rf "${WEB_LIB:?}" "${WEB_DIR:?}" "${WEB_STATE:?}"
-  getent passwd "$WEB_USER" >/dev/null && userdel "$WEB_USER"
-  log "Web dashboard removed"; info "The dashboard, its accounts and its sign-in log were removed."
+  rm -rf "${WEB_LIB:?}" "${WEB_DIR:?}/data" "${WEB_DIR:?}/audit.cache"
+  if [[ $mode == purge ]]; then
+    rm -rf "${WEB_DIR:?}" "${WEB_STATE:?}"
+    getent passwd "$WEB_USER" >/dev/null && userdel "$WEB_USER"
+    info "The dashboard, its accounts and its sign-in history were removed."
+  else info "The dashboard was removed. Its accounts and sign-in history stay for a reinstall."; fi
+  log "Web dashboard removed ($mode)"
+}
+wizard_web_uninstall() {
+  local m
+  m=$(ui_menu "Remove the dashboard" "Installed: version $(web_version).\n$(web_leftovers | sed 's/^/  /')" \
+    keep "Remove the program, keep accounts and sign-in history" purge "Remove everything, also accounts and history") || return 1
+  if [[ $m == purge ]]; then ui_type_to_confirm "This removes the dashboard, its accounts and its sign-in history." "remove" || return 1
+  else ui_yesno "Remove" "Remove the dashboard? Nobody can open it until it is installed again." || return 1; fi
+  run_screen "Remove the dashboard" do_web_uninstall "$m"
 }
 
 # --- accounts and sessions ----------------------------------------------------
@@ -330,7 +356,7 @@ menu_web() {
       web_access_text | ui_text "Open the dashboard"
       continue
     fi
-    c=$(ui_menu "Web Dashboard" "$(web_running && echo Running || echo "NOT RUNNING").  Accounts: $(web_users | grep -c .).  Signed in now: $(web_session_rows | grep -c .).  Tailscale HTTPS: $(web_ts_on && echo on || echo off)" \
+    c=$(ui_menu "Web Dashboard" "Version $(web_version).  $(web_running && echo Running || echo "NOT RUNNING").  Accounts: $(web_users | grep -c .).  Signed in now: $(web_session_rows | grep -c .).  Tailscale HTTPS: $(web_ts_on && echo on || echo off)" \
         open "How to open it" accounts "Accounts (username and password)" sessions "Signed in now and sign-in history" \
         tailscale "HTTPS through Tailscale - $(web_ts_on && echo "on (choose to turn off)" || echo "off (choose to turn on)")" \
         idle "Sign out after this many minutes without use - $(web_idle)" update "Update or repair the dashboard" restart "Restart" \
@@ -346,7 +372,7 @@ menu_web() {
       update) run_screen "Update the dashboard" do_web_install ;;
       restart) run_screen "Restart the dashboard" systemctl restart "$WEB_COLLECT_UNIT" "$WEB_UNIT" ;;
       logs) journalctl -u "$WEB_UNIT" -u "$WEB_COLLECT_UNIT" -n 300 --no-pager -o short-iso | tac | ui_text "Dashboard log" ;;
-      uninstall) ui_type_to_confirm "This removes the dashboard, its accounts and its sign-in history." "remove" && run_screen "Remove the dashboard" do_web_uninstall && return ;;
+      uninstall) wizard_web_uninstall && return ;;
     esac
   done
 }

@@ -110,6 +110,7 @@ uninstall_list() { # "KIND:NAME<TAB>DESCRIPTION"
       printf 'project:%s\tCompose project, %s\n' "$n" "$(project_state "$n")"
     done < <(known_projects)
   fi
+  if [[ -n $(web_leftovers) ]]; then printf 'webui:dashboard\tWeb dashboard, version %s\n' "$(web_version)"; fi
   if pg_native; then printf 'package:postgresql\tDatabase server installed with apt (not Docker)\n'; fi
   for a in nginx tailscale cloudflared fail2ban docker; do
     case $a in nginx) s="Web server" ;; tailscale) s="Private access" ;; cloudflared) s="Cloudflare Tunnel" ;; fail2ban) s="Blocks password guessing" ;; docker) s="Container engine" ;; esac
@@ -119,6 +120,6 @@ uninstall_list() { # "KIND:NAME<TAB>DESCRIPTION"
 menu_uninstall() {
   local c
   while c=$(uninstall_list | ui_pick "Uninstall" "What do you want to remove? You choose next what happens to the data."); do
-    case $c in package:*) wizard_uninstall_package "${c#*:}" ;; *) wizard_uninstall "${c%%:*}" "${c#*:}" ;; esac
+    case $c in package:*) wizard_uninstall_package "${c#*:}" ;; webui:*) wizard_web_uninstall ;; *) wizard_uninstall "${c%%:*}" "${c#*:}" ;; esac
   done
 }

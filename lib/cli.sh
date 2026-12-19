@@ -16,6 +16,7 @@ Administrators only:
   server-manager backup docker        Back up Docker volumes and apps (also: web, system, all)
   server-manager backup db NAME       Back up one database now
   server-manager alerts check         Check for problems and send alerts
+  server-manager web-uninstall [keep|purge]  Remove the web dashboard
   server-manager install              Install or update $BIN_PATH
 
 For developers:
@@ -68,6 +69,8 @@ do_self_install() {
   tmp=$(mktemp) || return 1
   if make_bundle >"$tmp" && [[ -s $tmp ]] && bash -n "$tmp"; then
     install -o root -g root -m 755 "$tmp" "$BIN_PATH" && log "Installed version $SM_VERSION" || rc=1
+    # An installed dashboard of another version is updated along; accounts and sessions stay
+    if (( rc == 0 )) && web_installed && [[ $(web_version) != "$SM_VERSION" ]]; then info "Updating the web dashboard to $SM_VERSION"; do_web_install >/dev/null || warn "The web dashboard could not be updated"; fi
   else err "Could not build the installable file"; rc=1; fi
   rm -f "${tmp:?}"; return "$rc"
 }
@@ -152,6 +155,7 @@ main() {
       return ;;
     install) do_self_install; return ;;
     web-collect) web_collect; return ;;
+    web-uninstall) [[ ${2:-keep} =~ ^(keep|purge)$ ]] || { usage >&2; return 2; }; do_web_uninstall "${2:-keep}"; return ;;
     alerts) [[ ${2:-} == check ]] || { usage >&2; return 2; }; alerts_check; return ;;
     ssh-undo) do_unharden_ssh; return ;;
     ssh-port-undo) do_undo_ssh_port; return ;;
