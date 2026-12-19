@@ -271,11 +271,18 @@ async function render(first) {
   const y = window.scrollY;
   try {
     const nodes = await pages[state.page]();
-    // Keep what the reader typed into a search box while the data refreshes
+    // Replacing an open menu would close it under the reader's finger: wait for the next round
+    if (!first && document.activeElement && document.activeElement.tagName === "SELECT" && main.contains(document.activeElement)) return;
+    // The new page replaces the old one; the reader keeps their place: the search box
+    // they type in (with the caret), the scroll position, tabs and filters (in state)
     const active = document.activeElement;
-    const typing = active && active.tagName === "INPUT" && main.contains(active);
-    if (typing && !first) return;
+    const typing = active && active.matches && active.matches("input[data-table]") && main.contains(active)
+      ? { id: active.dataset.table, start: active.selectionStart, end: active.selectionEnd } : null;
     main.replaceChildren(...nodes.filter(Boolean));
+    if (typing) {
+      const again = main.querySelector(`input[data-table="${CSS.escape(typing.id)}"]`);
+      if (again) { again.focus({ preventScroll: true }); try { again.setSelectionRange(typing.start, typing.end); } catch { /* not a text field */ } }
+    }
     if (!first) window.scrollTo(0, y);
   } catch (e) {
     if (e.message !== "signed out") main.replaceChildren(el("p", { class: "stale-note", text: "The dashboard could not load: " + e.message }));
@@ -299,8 +306,8 @@ function go() {
 }
 function schedule() {
   clearInterval(state.timer);
-  const every = state.page === "overview" ? 5000 : state.page === "sessions" ? 15000 : 10000;
-  state.timer = setInterval(() => { if (!document.hidden && !$("#app").hidden) render(false); }, every);
+  // Every page refreshes every 5 seconds, but not while the tab is hidden
+  state.timer = setInterval(() => { if (!document.hidden && !$("#app").hidden) render(false); }, 5000);
 }
 
 function showLogin(msg) {

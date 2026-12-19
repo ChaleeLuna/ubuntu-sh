@@ -89,11 +89,17 @@ await sleep(6000);
 const kept = await ev(`(() => { const a = document.activeElement; return { search: a && a.type === 'search', value: a && a.value }; })()`);
 check("refresh keeps filter", kept.search && kept.value === "kernel" && requests.filter((r) => r.url.includes("/api/data/logs")).length > before, JSON.stringify(kept));
 
-await go("security");
+// A refresh must not close a value filter the reader has open
+await go("logs");
+const hasSelect = await ev(`(() => { const s = document.querySelector('.tools select'); if (!s) return false; s.focus(); window.__sel = s; return true; })()`);
+await sleep(6000);
+check("refresh keeps an open filter menu", hasSelect && (await ev(`document.activeElement === window.__sel`)) === true, hasSelect ? "" : "no filter menu on the page");
+// The system page is long (40 processes), so it can be scrolled for real
+await go("system");
 await ev(`(() => { const b = document.querySelectorAll('.segmented button')[1]; b && b.click(); document.activeElement && document.activeElement.blur(); window.scrollTo(0, 400); return 1; })()`);
 await sleep(6000);
 const tab = await ev(`({ sel: document.querySelectorAll('.segmented button')[1]?.getAttribute('aria-selected'), y: scrollY, max: document.documentElement.scrollHeight - innerHeight })`);
-check("refresh keeps tab and scroll", tab.sel === "true" && (tab.y >= 380 || tab.max < 400), JSON.stringify(tab));
+check("refresh keeps tab and scroll", tab.sel === "true" && tab.max >= 400 && tab.y >= 380, JSON.stringify(tab));
 
 await go("network");
 const t0 = Date.now(); await sleep(11000);
