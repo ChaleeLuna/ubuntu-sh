@@ -141,15 +141,15 @@ web_maintenance() {
     --slurpfile boots "$d/boots" --slurpfile packages "$d/packages" | web_put maintenance
   rm -rf "${d:?}"
 }
-web_collect() { # runs as a service; fast values every 5 seconds, slow ones in the background
+web_collect() { # runs as a service: system, containers and processes every 5 s; logs and security every 15 s; updates every 5 min
   local n=0 slow="" daily=""
   log_period() { echo "24 hours"; }     # the dashboard always shows one day, whatever the menu uses
   install -d -m 750 -o root -g "$WEB_USER" "$WEB_DIR" "$WEB_DIR/data" || return 1
   cpu_percent; net_rate; sleep 1
   while :; do
     web_sys
-    (( n % 2 == 0 )) && { web_docker; web_top; }
-    if (( n % 6 == 0 )) && ! kill -0 "$slow" 2>/dev/null; then ( web_net; web_security; web_logs ) & slow=$!; fi
+    web_docker; web_top
+    if (( n % 3 == 0 )) && ! kill -0 "$slow" 2>/dev/null; then ( web_net; web_security; web_logs ) & slow=$!; fi
     if (( n % 60 == 0 )) && ! kill -0 "$daily" 2>/dev/null; then ( web_maintenance ) & daily=$!; fi
     n=$((n + 1)); sleep 5
   done

@@ -4,6 +4,10 @@ do_add_site demo.test "" static /var/www/demo.test 10m >/dev/null 2>&1
 t(){ local n=$1; shift; if "$@" >/tmp/o 2>&1; then echo "ok   $n"; else echo "FAIL $n"; tail -8 /tmp/o; fi; }
 t install do_web_install; printf '%s' 'Correct-horse-battery-9' | do_web_user_set admin; cut -c1-40 $WEB_DIR/users; ls -l $WEB_DIR/users | awk '{print $1, $3, $4}'
 sleep 75; ls $WEB_DIR/data; for f in $WEB_DIR/data/*.json; do jq -e . $f >/dev/null || echo "BAD JSON $f"; done
+age(){ echo $(( EPOCHSECONDS - $(jq .generated "$WEB_DIR/data/$1.json") )); }
+sleep 20
+echo "freshness: docker $(age docker)s (want <=7) security $(age security)s (want <=20)"
+(( $(age docker) <= 7 && $(age security) <= 20 )) && echo "ok   freshness" || echo "FAIL freshness"
 P=$(web_port); B=http://127.0.0.1:$P; c(){ curl -s -o /dev/null -w '%{http_code}' "$@"; }
 echo "page: $(c $B/)  csp: $(curl -sI $B/ | grep -ci content-security-policy)  no-login data: $(c $B/api/data/system)"
 for i in 1 2 3 4 5; do c -X POST -H 'Content-Type: application/json' -d '{"username":"admin","password":"nope"}' $B/api/login >/dev/null; done
