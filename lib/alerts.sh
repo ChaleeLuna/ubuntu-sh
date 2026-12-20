@@ -154,8 +154,9 @@ EOF
   systemctl daemon-reload && systemctl enable --now "$ALERT_UNIT.timer" && log "Alerts on"
   # SSH login messages come with the alerts, unless they were turned off on purpose
   if event_on ssh; then login_alert_add; fi
+  events_timer_on
 }
-alerts_off() { systemctl disable --now "$ALERT_UNIT.timer"; login_alert_remove; log "Alerts off"; }
+alerts_off() { systemctl disable --now "$ALERT_UNIT.timer"; login_alert_remove; events_timer_off; log "Alerts off"; }
 alerts_active() { systemctl is-active --quiet "$ALERT_UNIT.timer"; }
 do_tg_find_chat() { # token -> chat id of the newest message the bot received
   printf 'url = "%s/bot%s/getUpdates"\n' "$TG_API" "$1" | curl -fsS -m 20 -K - | jq -r '[.result[]? | (.message // .channel_post // .my_chat_member) | .chat | select(.id)] | last | "\(.id)\t\(.title // .first_name // .username // "")"'

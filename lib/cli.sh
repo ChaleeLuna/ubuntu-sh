@@ -166,11 +166,12 @@ main() {
         rollback) do_update_rollback; return ;;
         *) usage >&2; return 2 ;;
       esac ;;
-    web-update) if web_installed && [[ $(web_version) != "$SM_VERSION" ]]; then do_web_install >/dev/null; fi; return ;;
+    web-update) after_update; if web_installed && [[ $(web_version) != "$SM_VERSION" ]]; then do_web_install >/dev/null; fi; return ;;
     web-uninstall) [[ ${2:-keep} =~ ^(keep|purge)$ ]] || { usage >&2; return 2; }; do_web_uninstall "${2:-keep}"; return ;;
     alerts)
       case ${2:-} in
         check) alerts_check; return ;;
+        events) events_scan; return ;;      # from its timer, every minute
         ssh-login) do_login_alert "${3:-}" "${4:-}"; return ;;   # from the PAM hook
         *) usage >&2; return 2 ;;
       esac ;;

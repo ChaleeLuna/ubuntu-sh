@@ -81,3 +81,90 @@ menu_events() {
     if event_on "$c"; then event_set "$c" off; else event_set "$c" on; fi
   done
 }
+
+# --- events from the journal and the fail2ban log, read every minute ---------
+EVENTS_UNIT="server-manager-events"
+EVENTS_ATTACK_SECS=1800     # one "someone tries to get in" message per 30 minutes
+EVENTS_FAILS=20             # failed SSH logins in 5 minutes that count as an attack
+
+events_timer_on() {
+  printf '[Unit]\nDescription=Server Manager: messages about events in the logs\n[Service]\nType=oneshot\nExecStart=%s alerts events\n' "$BIN_PATH" >"/etc/systemd/system/$EVENTS_UNIT.service"
+  printf '[Unit]\nDescription=Server Manager: read the logs for events every minute\n[Timer]\nOnBootSec=1min\nOnUnitActiveSec=1min\nAccuracySec=10s\n[Install]\nWantedBy=timers.target\n' >"/etc/systemd/system/$EVENTS_UNIT.timer"
+  systemctl daemon-reload && systemctl enable --now "$EVENTS_UNIT.timer" >/dev/null 2>&1
+}
+events_timer_off() {
+  systemctl disable --now "$EVENTS_UNIT.timer" >/dev/null 2>&1
+  rm -f "/etc/systemd/system/$EVENTS_UNIT.service" "/etc/systemd/system/$EVENTS_UNIT.timer"; systemctl daemon-reload
+}
+# After an update or install: what a newer version expects to be in place
+after_update() {
+  if alerts_active; then
+    [[ -f /etc/systemd/system/$EVENTS_UNIT.timer ]] || events_timer_on
+    if event_on ssh && ! login_alert_installed; then login_alert_add; fi
+  fi
+  return 0
+}
+events_attack() { # message ; at most one in EVENTS_ATTACK_SECS
+  local f="$CONF_DIR/events.attack" last
+  event_on attack || return 0
+  last=$(cat "$f" 2>/dev/null)
+  [[ $last =~ ^[0-9]+$ ]] && (( EPOCHSECONDS - last < EVENTS_ATTACK_SECS )) && return 0
+  echo "$EPOCHSECONDS" >"$f"
+  alert_send "SOMEONE TRIES TO GET IN: $1"
+}
+events_fail2ban() { # new "Ban" lines of the fail2ban log since the last one seen
+  local f="$CONF_DIR/events.f2b" last new
+  [[ -r /var/log/fail2ban.log ]] || return 0
+  last=$(cat "$f" 2>/dev/null)
+  new=$(awk -v s="$last" '/ Ban / && substr($0, 1, 23) > s' /var/log/fail2ban.log)
+  [[ -n $new ]] || return 0
+  tail -n 1 <<<"$new" | cut -c1-23 >"$f"
+  [[ -n $last ]] || return 0      # first run: only remember where we are
+  awk '{ j = $0; sub(/.*\[/, "", j); sub(/\].*/, "", j); print $NF " (" j ")" }' <<<"$new" | sort -u | head -n 5 |
+    while read -r a; do events_attack "fail2ban banned $a"; done
+}
+events_failed_logins() { # many wrong passwords in 5 minutes
+  local n ip
+  n=$(journalctl -t sshd -t sshd-session --since "-5min" --no-pager -o cat 2>/dev/null | grep -E 'Failed password|Invalid user' | tee /tmp/sm-events-fails.$$ | wc -l)
+  if (( n >= EVENTS_FAILS )); then
+    ip=$(tail -n 1 /tmp/sm-events-fails.$$ | grep -oE 'from [0-9a-fA-F.:]+' | cut -d' ' -f2)
+    events_attack "$n failed SSH logins in 5 minutes, latest from ${ip:-unknown}"
+  fi
+  rm -f "/tmp/sm-events-fails.$$"
+}
+events_scan() { # from the timer: journal lines since the saved cursor
+  local f="$CONF_DIR/events.cursor" cur out next lines
+  install -d -m 700 "$CONF_DIR"
+  exec 6>/run/lock/server-manager-events.lock; flock -n 6 || return 0
+  cur=$(cat "$f" 2>/dev/null)
+  if [[ -z $cur ]]; then
+    # First run: start from now, so old lines send nothing
+    journalctl -n 0 --show-cursor -q --no-pager 2>/dev/null | sed -n 's/^-- cursor: //p' >"$f"
+    events_fail2ban; exec 6>&-; return 0
+  fi
+  # After a long pause (cursor older than an hour), only the last hour
+  local from=(--after-cursor "$cur")
+  (( EPOCHSECONDS - $(stat -c %Y "$f") > 3600 )) && from=(--since "-1h")
+  out=$(journalctl "${from[@]}" --show-cursor --no-pager -o json --output-fields=SYSLOG_IDENTIFIER,MESSAGE 2>/dev/null)
+  next=$(sed -n 's/^-- cursor: //p' <<<"$out" | tail -n 1)
+  [[ -n $next ]] && echo "$next" >"$f"
+  lines=$(grep -v '^-- cursor: ' <<<"$out" | jq -r 'select(.MESSAGE != null) | [(.SYSLOG_IDENTIFIER // ""), (.MESSAGE | if type == "array" then implode else . end)] | @tsv' 2>/dev/null)
+  events_fail2ban
+  events_failed_logins
+  [[ -n $lines ]] || { exec 6>&-; return 0; }
+  # Scheduled jobs of server-manager: started (cron) and finished (their own log tag)
+  if event_on cron_start; then
+    awk -F'\t' '$1 == "CRON" && $2 ~ /CMD \(flock -n \/usr\/local\/lib\/server-manager\/jobs\// { j = $2; sub(/.*jobs\//, "", j); sub(/ .*/, "", j); print j }' <<<"$lines" | sort -u |
+      while read -r j; do alert_send "JOB STARTED: $j"; done
+  fi
+  awk -F'\t' '$1 ~ /^sm-job-/ && $2 ~ /^finished with exit code [0-9]+$/ { j = $1; sub(/^sm-job-/, "", j); c = $2; sub(/.* /, "", c); print j " " c }' <<<"$lines" | sort -u |
+    while read -r j c; do
+      if [[ $c == 0 ]]; then event_on cron_end && alert_send "JOB FINISHED: $j"
+      else event_on cron_fail && alert_send "JOB FAILED: $j (exit code $c)"; fi
+    done
+  if event_on sudo; then
+    awk -F'\t' '$1 == "sudo" && $2 ~ /COMMAND=/ { u = $2; sub(/^ +/, "", u); sub(/ .*/, "", u); c = $2; sub(/.*COMMAND=/, "", c); print u "\t" substr(c, 1, 200) }' <<<"$lines" | head -n 10 |
+      while IFS=$'\t' read -r u c; do alert_send "SUDO: $u ran $c"; done
+  fi
+  exec 6>&-
+}
