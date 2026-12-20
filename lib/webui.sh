@@ -11,8 +11,10 @@
 # embedded by web/build.sh into webui_assets.sh.
 # ---------------------------------------------------------------------------
 readonly WEB_LIB="/usr/local/lib/server-manager/web"
-readonly WEB_DIR="/var/lib/server-manager/web"          # data/ and users: written by root, read by the web user
-readonly WEB_STATE="/var/lib/server-manager/web-state"  # sessions and sign-in log: written by the web user
+readonly WEB_DIR="/var/lib/server-manager/web"          # data/: written by root, read by the web user
+readonly WEB_STATE="/var/lib/server-manager/web-state"  # sessions, sign-in log and accounts: written by the web user
+# Accounts: here, so a signed-in user can change their own password (the service may write nowhere else)
+readonly WEB_USERS_FILE="$WEB_STATE/users"
 readonly WEB_USER="srvmgr-web"
 readonly WEB_UNIT="server-manager-web"
 readonly WEB_COLLECT_UNIT="server-manager-web-collect"
@@ -23,7 +25,7 @@ web_installed() { [[ -f /etc/systemd/system/$WEB_UNIT.service ]]; }
 web_running() { systemctl is-active --quiet "$WEB_UNIT" && systemctl is-active --quiet "$WEB_COLLECT_UNIT"; }
 web_ts_on() { have tailscale && tailscale serve status --json 2>/dev/null | jq -e '.Web // {} | keys | map(select(endswith(":443"))) | length > 0' >/dev/null 2>&1; }
 web_ts_url() { local n; n=$(ts_name); [[ -n $n ]] && echo "https://$n/"; }
-web_users() { [[ -f $WEB_DIR/users ]] && cut -d: -f1 "$WEB_DIR/users" | sed '/^$/d'; return 0; }
+web_users() { [[ -f $WEB_USERS_FILE ]] && cut -d: -f1 "$WEB_USERS_FILE" | sed '/^$/d'; return 0; }
 
 # --- collector -------------------------------------------------------------
 web_put() { # name ; JSON on stdin, replaced in one step so the page never reads half a file
@@ -162,9 +164,13 @@ do_web_install() {
   getent passwd "$WEB_USER" >/dev/null || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$WEB_USER" || return 1
   install -d -m 755 "$WEB_LIB" /var/lib/server-manager && web_write_assets "$WEB_LIB" && chmod 644 "$WEB_LIB"/* || return 1
   install -d -m 750 -o root -g "$WEB_USER" "$WEB_DIR" "$WEB_DIR/data"
-  [[ -f $WEB_DIR/users ]] || install -m 640 -o root -g "$WEB_USER" /dev/null "$WEB_DIR/users"
   install -d -m 700 -o "$WEB_USER" -g "$WEB_USER" "$WEB_STATE"
+  # Versions before 2.6.0 kept the accounts in $WEB_DIR/users
+  if [[ -f $WEB_DIR/users && ! -f $WEB_USERS_FILE ]]; then cp "$WEB_DIR/users" "$WEB_USERS_FILE" || return 1; fi
+  [[ -f $WEB_USERS_FILE ]] || : >"$WEB_USERS_FILE"
+  rm -f "$WEB_DIR/users"
   chown -R "$WEB_USER:$WEB_USER" "$WEB_STATE"      # kept from an earlier install, perhaps of another user id
+  chmod 600 "$WEB_USERS_FILE"
   echo "$SM_VERSION" >"$WEB_LIB/VERSION"
   cat >"/etc/systemd/system/$WEB_UNIT.service" <<EOF
 [Unit]
@@ -173,7 +179,7 @@ After=network.target
 [Service]
 User=$WEB_USER
 Group=$WEB_USER
-Environment=SMWEB_PORT=$(web_port) SMWEB_IDLE=$(( $(web_idle) * 60 )) SMWEB_DATA=$WEB_DIR/data SMWEB_USERS=$WEB_DIR/users SMWEB_STATE=$WEB_STATE SMWEB_STATIC=$WEB_LIB
+Environment=SMWEB_PORT=$(web_port) SMWEB_IDLE=$(( $(web_idle) * 60 )) SMWEB_DATA=$WEB_DIR/data SMWEB_USERS=$WEB_USERS_FILE SMWEB_STATE=$WEB_STATE SMWEB_STATIC=$WEB_LIB
 ExecStart=/usr/bin/python3 -I $WEB_LIB/app.py
 Restart=on-failure
 RestartSec=3
@@ -257,10 +263,13 @@ wizard_web_uninstall() {
 # --- accounts and sessions ----------------------------------------------------
 # The password goes through stdin; it never appears on a command line.
 web_hash() { python3 -I -c 'import hashlib, os, sys; p = sys.stdin.read().encode(); s = os.urandom(16); print("pbkdf2_sha256$600000$" + s.hex() + "$" + hashlib.pbkdf2_hmac("sha256", p, s, 600000).hex())'; }
+web_users_put() { # new content of the accounts file on stdin; replaced in one step
+  local tmp; tmp=$(mktemp "$WEB_USERS_FILE.XXXXXX") || return 1
+  cat >"$tmp" && chown "$WEB_USER:$WEB_USER" "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$WEB_USERS_FILE" || { rm -f "${tmp:?}"; return 1; }
+}
 do_web_user_set() { # user ; password on stdin
-  local h tmp; h=$(web_hash) || return 1
-  tmp=$(mktemp "$WEB_DIR/users.XXXXXX") || return 1
-  { grep -v "^$1:" "$WEB_DIR/users" 2>/dev/null; echo "$1:$h"; } >"$tmp" && chgrp "$WEB_USER" "$tmp" && chmod 640 "$tmp" && mv -f "$tmp" "$WEB_DIR/users"
+  local h; h=$(web_hash) || return 1
+  { grep -v "^$1:" "$WEB_USERS_FILE" 2>/dev/null; echo "$1:$h"; } | web_users_put || return 1
   log "Web dashboard: password set for $1"
 }
 web_revoke() { # all | USER ; ends sessions, then the server reloads them
@@ -271,14 +280,14 @@ web_revoke() { # all | USER ; ends sessions, then the server reloads them
   chown "$WEB_USER:$WEB_USER" "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$f" && systemctl restart "$WEB_UNIT"
 }
 do_web_user_del() { # user
-  local tmp; tmp=$(mktemp "$WEB_DIR/users.XXXXXX") || return 1
-  grep -v "^$1:" "$WEB_DIR/users" >"$tmp"; chgrp "$WEB_USER" "$tmp" && chmod 640 "$tmp" && mv -f "$tmp" "$WEB_DIR/users"
+  { grep -v "^$1:" "$WEB_USERS_FILE"; true; } | web_users_put || return 1
   web_revoke "$1"; log "Web dashboard: account $1 deleted"
 }
-web_session_rows() { # USER FROM VIA SINCE LAST-SEEN
+web_session_rows() { # USER FROM VIA SINCE LAST-SEEN REMEMBERED
   [[ -f $WEB_STATE/sessions.json ]] || return 0
-  TZ=$(ui_tz) jq -r --argjson idle "$(( $(web_idle) * 60 ))" 'to_entries[] | .value | select((now - .seen) <= $idle)
-    | [.user, .ip, .via, (.created | strflocaltime("%Y-%m-%d %H:%M:%S")), (.seen | strflocaltime("%H:%M:%S"))] | join("\t")' "$WEB_STATE/sessions.json"
+  TZ=$(ui_tz) jq -r --argjson idle "$(( $(web_idle) * 60 ))" 'to_entries[] | .value
+    | select(if .remember then (now - .created) <= 2592000 else (now - .seen) <= $idle and (now - .created) <= 43200 end)
+    | [.user, .ip, .via, (.created | strflocaltime("%Y-%m-%d %H:%M:%S")), (.seen | strflocaltime("%H:%M:%S")), (if .remember then "30 days" else "no" end)] | join("\t")' "$WEB_STATE/sessions.json"
 }
 web_audit_rows() { # TIME EVENT USER FROM VIA, oldest first
   cat "$WEB_STATE/audit.log.1" "$WEB_STATE/audit.log" 2>/dev/null | TZ=$(ui_tz) jq -r --argjson since "$(( EPOCHSECONDS - $(log_period | awk '{ print ($2 ~ /^hour/) ? $1 * 3600 : $1 * 86400 }') ))" '
@@ -315,10 +324,10 @@ menu_web_users() {
 }
 menu_web_sessions() {
   local c u
-  while c=$(ui_menu "Signed in" "$(web_session_rows | grep -c .) sessions now. Sign-outs happen after $(web_idle) minutes without use, and after 12 hours at most." \
+  while c=$(ui_menu "Signed in" "$(web_session_rows | grep -c .) sessions now. Sign-outs happen after $(web_idle) minutes without use, and after 12 hours at most; \"Remember me\" keeps a device signed in for 30 days." \
       list "Who is signed in now" history "Sign-in history" one "Sign out one account everywhere" all "Sign everybody out"); do
     case $c in
-      list) { printf 'USER\tFROM\tVIA\tSINCE\tLAST SEEN\n'; web_session_rows; } | column -t -s $'\t' | ui_text "Signed in now" ;;
+      list) { printf 'USER\tFROM\tVIA\tSINCE\tLAST SEEN\tREMEMBERED\n'; web_session_rows; } | column -t -s $'\t' | ui_text "Signed in now" ;;
       history) log_browser "Dashboard sign-ins" web_audit_rows "TIME:19" "EVENT:22" "USER:14" "FROM:39" "VIA" ;;
       one) u=$(web_session_rows | cut -f1 | sort -u | sed 's/$/\tsigned in/' | ui_pick "Sign out" "Which account?") && run_screen "Sign out $u" web_revoke "$u" ;;
       all) ui_yesno "Sign out" "End every session of the dashboard?" && run_screen "Sign everybody out" web_revoke all ;;

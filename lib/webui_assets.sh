@@ -6,7 +6,8 @@ web_write_assets() { # directory
 """Read-only web dashboard of server-manager.
 
 It only serves files: the JSON snapshots that the root collector writes, and the
-static page. There is no endpoint that runs a command or changes the server.
+static page. There is no endpoint that runs a command or changes the server; a
+signed-in user can only change their own dashboard password and end their own sessions.
 Runs as the unprivileged user srvmgr-web and listens on 127.0.0.1 only; Tailscale
 Serve (HTTPS) or an SSH tunnel brings visitors to it.
 """
@@ -30,6 +31,8 @@ STATIC = os.environ.get("SMWEB_STATIC", "/usr/local/lib/server-manager/web")
 PORT = int(os.environ.get("SMWEB_PORT", "8765"))
 IDLE = int(os.environ.get("SMWEB_IDLE", "1800"))        # sign out after 30 minutes without use
 MAX_AGE = int(os.environ.get("SMWEB_MAXAGE", "43200"))  # and after 12 hours at most
+REMEMBER = int(os.environ.get("SMWEB_REMEMBER", "2592000"))  # "Remember me": 30 days, no idle limit
+MIN_PASSWORD = 12
 COOKIE = "sm_session"
 STATIC_FILES = {"/": ("index.html", "text/html; charset=utf-8"),
                 "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -106,6 +109,39 @@ def check_password(user, password):
         return False
 
 
+def is_expired(s, t):
+    if s.get("remember"):
+        return t - s["created"] > REMEMBER
+    return t - s["seen"] > IDLE or t - s["created"] > MAX_AGE
+
+
+def hash_password(password):
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600000)
+    return "pbkdf2_sha256$600000$%s$%s" % (salt.hex(), digest.hex())
+
+
+def set_password(user, password):
+    """Replaces one line of the users file in one step; the other accounts stay as they are."""
+    line = "%s:%s\n" % (user, hash_password(password))
+    with lock:
+        with open(USERS, encoding="utf-8") as f:
+            lines = [x for x in f if x.partition(":")[0] != user]
+        tmp = "%s.%s" % (USERS, secrets.token_hex(4))
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.writelines(lines + [line])
+            os.replace(tmp, USERS)
+        except OSError:
+            os.unlink(tmp)
+            raise
+
+
+def session_id(key):
+    return key[:16]
+
+
 def too_many(key, limit, window=900):
     t = now()
     with lock:
@@ -175,6 +211,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return ""
 
     def session(self):
+        self.skey = None
         tok = self.token()
         if not tok:
             return None
@@ -184,7 +221,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             s = sessions.get(key)
             if not s:
                 return None
-            if t - s["seen"] > IDLE or t - s["created"] > MAX_AGE:
+            if is_expired(s, t):
                 del sessions[key]
                 save_sessions()
                 expired = s
@@ -192,6 +229,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if t - s["seen"] > 30:
                     s["seen"] = t
                     save_sessions()
+                self.skey = key
                 return s
         audit("expired", expired["user"], self.client_ip(), expired.get("via", ""))
         return None
@@ -221,11 +259,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/me":
             if not s:
                 return self.reply(401, {"error": "sign in"})
-            return self.reply(200, {"user": s["user"], "idle": IDLE, "expires": s["created"] + MAX_AGE})
+            return self.reply(200, {"user": s["user"], "idle": 0 if s.get("remember") else IDLE,
+                                    "expires": s["created"] + (REMEMBER if s.get("remember") else MAX_AGE)})
         if not s:
             return self.reply(401, {"error": "sign in"})
         if path == "/api/sessions":
             return self.reply(200, self.sessions_view())
+        if path == "/api/account":
+            return self.reply(200, {"user": s["user"], "sessions": self.own_sessions(s["user"])})
         if path.startswith("/api/data/"):
             name = path[len("/api/data/"):]
             if not NAME_RE.match(name):
@@ -253,7 +294,80 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if s:
                     audit("logout", s["user"], self.client_ip(), s.get("via", ""))
             return self.reply(200, {"ok": True}, extra=[("Set-Cookie", f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")])
+        if path in ("/api/password", "/api/sessions/end"):
+            s = self.session()
+            if not s:
+                return self.reply(401, {"error": "sign in"})
+            body = self.json_body()
+            if body is None:
+                return self.reply(400, {"error": "bad request"})
+            if path == "/api/password":
+                return self.change_password(s, body)
+            return self.end_sessions(s, body)
         return self.reply(404, {"error": "not found"})
+
+    # --- account (only the signed-in user's own password and sessions) ---
+    def json_body(self, limit=4096):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > limit:
+                return None
+            body = json.loads(self.rfile.read(length) or b"{}")
+            return body if isinstance(body, dict) else None
+        except (ValueError, TypeError):
+            return None
+
+    def end_user_sessions(self, user, keep=None, only=None):
+        """Ends sessions of one user, except `keep`; with `only`, just the session with that id."""
+        with lock:
+            gone = [k for k, x in sessions.items() if x["user"] == user and k != keep
+                    and (only is None or session_id(k) == only)]
+            for k in gone:
+                del sessions[k]
+            if gone:
+                save_sessions()
+        return len(gone)
+
+    def change_password(self, s, body):
+        ip, user = self.client_ip(), s["user"]
+        current, new = str(body.get("current", ""))[:256], str(body.get("new", ""))[:256]
+        if too_many("ip:" + ip, 5) or too_many("user:" + user, 10):
+            audit("blocked", user, ip, self.via())
+            return self.reply(429, {"error": "Too many wrong attempts. Wait 15 minutes, then try again."})
+        if not check_password(user, current):
+            note_failure("ip:" + ip, "user:" + user)
+            audit("password_wrong", user, ip, self.via())
+            time.sleep(1)
+            return self.reply(403, {"error": "The current password is wrong."})
+        if len(new) < MIN_PASSWORD:
+            return self.reply(400, {"error": "The new password needs at least %d characters." % MIN_PASSWORD})
+        try:
+            set_password(user, new)
+        except OSError:
+            return self.reply(500, {"error": "The password could not be saved."})
+        ended = self.end_user_sessions(user, keep=self.skey)
+        audit("password_changed", user, ip, self.via())
+        return self.reply(200, {"ok": True, "ended": ended})
+
+    def end_sessions(self, s, body):
+        if body.get("others") is True:
+            ended = self.end_user_sessions(s["user"], keep=self.skey)
+        else:
+            sid = str(body.get("id", ""))
+            ended = self.end_user_sessions(s["user"], keep=self.skey, only=sid) if re.fullmatch(r"[0-9a-f]{16}", sid) else 0
+            if not ended:
+                return self.reply(404, {"error": "No such session."})
+        audit("ended_session", s["user"], self.client_ip(), self.via())
+        return self.reply(200, {"ended": ended})
+
+    def own_sessions(self, user):
+        t = now()
+        with lock:
+            return sorted(({"id": session_id(k), "ip": x["ip"], "via": x.get("via", ""), "agent": x.get("agent", ""),
+                            "created": x["created"], "seen": x["seen"], "remember": bool(x.get("remember")),
+                            "current": k == self.skey}
+                           for k, x in sessions.items() if x["user"] == user and not is_expired(x, t)),
+                          key=lambda x: -x["seen"])
 
     def do_PUT(self):
         self.reply(405, {"error": "read-only"})
@@ -269,6 +383,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length) or b"{}")
             user = str(body.get("username", ""))[:64]
             password = str(body.get("password", ""))[:256]
+            remember = body.get("remember") is True
         except (ValueError, TypeError):
             return self.reply(400, {"error": "bad request"})
         if too_many("ip:" + ip, 5) or too_many("user:" + user, 10):
@@ -283,10 +398,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         t = now()
         with lock:
             sessions[hashlib.sha256(tok.encode()).hexdigest()] = {
-                "user": user, "created": t, "seen": t, "ip": ip, "agent": agent[:160], "via": via}
+                "user": user, "created": t, "seen": t, "ip": ip, "agent": agent[:160], "via": via, "remember": remember}
             save_sessions()
         audit("login", user, ip, via, agent)
-        cookie = f"{COOKIE}={tok}; Path=/; Max-Age={MAX_AGE}; HttpOnly; SameSite=Strict"
+        cookie = f"{COOKIE}={tok}; Path=/; Max-Age={REMEMBER if remember else MAX_AGE}; HttpOnly; SameSite=Strict"
         if self.is_https():
             cookie += "; Secure"
         return self.reply(200, {"user": user}, extra=[("Set-Cookie", cookie)])
@@ -294,8 +409,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def sessions_view(self):
         t = now()
         with lock:
-            active = [{k: v for k, v in s.items()} for s in sessions.values()
-                      if t - s["seen"] <= IDLE and t - s["created"] <= MAX_AGE]
+            active = [dict(s, remember=bool(s.get("remember"))) for s in sessions.values() if not is_expired(s, t)]
         history = []
         try:
             with open(os.path.join(STATE, "audit.log"), encoding="utf-8") as f:

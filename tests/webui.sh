@@ -2,7 +2,7 @@ cd /home/ubuntu; . ./new.sh; apt-get update -qq; apt-get install -y shellcheck j
 do_install_docker >/dev/null 2>&1; do_install_nginx >/dev/null 2>&1; do_install_fail2ban >/dev/null 2>&1; docker run -d --name web1 --restart unless-stopped nginx:alpine >/dev/null 2>&1; docker run -d --name crashy --restart on-failure:2 alpine sh -c 'echo boom; exit 3' >/dev/null 2>&1
 do_add_site demo.test "" static /var/www/demo.test 10m >/dev/null 2>&1
 t(){ local n=$1; shift; if "$@" >/tmp/o 2>&1; then echo "ok   $n"; else echo "FAIL $n"; tail -8 /tmp/o; fi; }
-t install do_web_install; printf '%s' 'Correct-horse-battery-9' | do_web_user_set admin; cut -c1-40 $WEB_DIR/users; ls -l $WEB_DIR/users | awk '{print $1, $3, $4}'
+t install do_web_install; printf '%s' 'Correct-horse-battery-9' | do_web_user_set admin; cut -c1-40 $WEB_USERS_FILE; ls -l $WEB_USERS_FILE | awk '{print $1, $3, $4}'
 sleep 75; ls $WEB_DIR/data; for f in $WEB_DIR/data/*.json; do jq -e . $f >/dev/null || echo "BAD JSON $f"; done
 age(){ echo $(( EPOCHSECONDS - $(jq .generated "$WEB_DIR/data/$1.json") )); }
 sleep 20
@@ -30,9 +30,9 @@ echo "=== uninstall"
 PW='Correct-horse-battery-9'; login(){ curl -s -o /dev/null -w '%{http_code}' -X POST -d "{\"username\":\"admin\",\"password\":\"$PW\"}" "http://127.0.0.1:$(web_port)/api/login"; }
 do_web_install >/dev/null 2>&1; printf '%s' "$PW" | do_web_user_set admin
 do_web_uninstall keep >/dev/null 2>&1
-if ! systemctl cat server-manager-web >/dev/null 2>&1 && [[ ! -d $WEB_LIB ]] && grep -q '^admin:' "$WEB_DIR/users" 2>/dev/null; then
+if ! systemctl cat server-manager-web >/dev/null 2>&1 && [[ ! -d $WEB_LIB ]] && grep -q '^admin:' "$WEB_USERS_FILE" 2>/dev/null; then
   do_web_install >/dev/null 2>&1; sleep 2; [[ $(login) == 200 ]] && echo "ok   keep" || echo "FAIL keep: old password refused after reinstall"
-else echo "FAIL keep: $(systemctl cat server-manager-web >/dev/null 2>&1 && echo unit-left) $([[ -d $WEB_LIB ]] && echo files-left) $(grep -c '^admin:' "$WEB_DIR/users" 2>/dev/null || echo accounts-gone)"; fi
+else echo "FAIL keep: $(systemctl cat server-manager-web >/dev/null 2>&1 && echo unit-left) $([[ -d $WEB_LIB ]] && echo files-left) $(grep -c '^admin:' "$WEB_USERS_FILE" 2>/dev/null || echo accounts-gone)"; fi
 do_web_uninstall purge >/dev/null 2>&1
 if [[ -z $(web_leftovers 2>/dev/null) ]] && ! getent passwd srvmgr-web >/dev/null && ! port_in_use 8765 && type web_leftovers >/dev/null 2>&1; then echo "ok   purge"; else echo "FAIL purge: $(web_leftovers 2>&1 | paste -sd,)"; fi
 do_web_install >/dev/null 2>&1; printf '%s' "$PW" | do_web_user_set admin; rm -f "$WEB_LIB/VERSION"
