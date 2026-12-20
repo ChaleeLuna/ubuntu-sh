@@ -46,8 +46,10 @@ web_sys() {
   cpu_percent; net_rate
   read -r mt ma st sf < <(awk '/^MemTotal/ {a=$2} /^MemAvailable/ {b=$2} /^SwapTotal/ {c=$2} /^SwapFree/ {d=$2} END {print a*1024, b*1024, c*1024, d*1024}' /proc/meminfo)
   up=$(cut -d. -f1 /proc/uptime)
-  disks=$(df -B1 --output=target,size,used,pcent -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs 2>/dev/null | awk 'NR > 1 && $1 !~ /^\/(boot|snap)/ { sub("%", "", $4); print $1 "\t" $2 "\t" $3 "\t" $4 }' |
-    jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {mount: .[0], size: (.[1] | tonumber), used: (.[2] | tonumber), pct: (.[3] | tonumber)})')
+  # Inodes: "-" on file systems without a fixed number of them (btrfs), then null
+  disks=$(df -B1 --output=target,size,used,pcent,ipcent -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs 2>/dev/null | awk 'NR > 1 && $1 !~ /^\/(boot|snap)/ { sub("%", "", $4); sub("%", "", $5); print $1 "\t" $2 "\t" $3 "\t" $4 "\t" $5 }' |
+    jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {mount: .[0], size: (.[1] | tonumber), used: (.[2] | tonumber), pct: (.[3] | tonumber),
+      inodes_pct: (.[4] | tonumber? // null)})')
   jq -n --arg host "$(hostname)" --arg os "$(os_value PRETTY_NAME)" --arg kernel "$(uname -r)" --arg time "$(ui_now)" --arg clock "$(clock_text)" \
     --argjson up "$up" --argjson cpu "$CPU_PCT" --argjson cores "$(nproc)" --argjson mt "$mt" --argjson ma "$ma" --argjson st "$st" --argjson sf "$sf" \
     --argjson rx "${NET_RX:-0}" --argjson tx "${NET_TX:-0}" --argjson disks "$disks" --argjson reboot "$([[ -f /run/reboot-required ]] && echo true || echo false)" \
@@ -55,18 +57,19 @@ web_sys() {
     --arg tz "$(ui_tz)" \
     '{generated: now | floor, tz: $tz, host: $host, os: $os, kernel: $kernel, time: $time, clock: $clock, uptime: $up, cpu: $cpu, cores: $cores,
       load: ($load | split(" ")), mem: {total: $mt, used: ($mt - $ma), avail: $ma}, swap: {total: $st, used: ($st - $sf)},
-      disks: $disks, net: {rx: $rx, tx: $tx}, reboot: $reboot}' | web_put system
+      disks: $disks, net: {rx: $rx, tx: $tx}, reboot: $reboot,
+      load_verdict: (($load | split(" ")[0] | tonumber) / $cores | if . < 0.7 then "normal" elif . < 1 then "busy" else "overloaded" end)}' | web_put system
 }
 web_docker() {
   local stats limits
   if ! have docker || ! docker info >/dev/null 2>&1; then jq -n '{generated: now | floor, installed: false}' | web_put docker; return; fi
   stats=$(docker stats --no-stream --format '{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}' 2>/dev/null)
-  limits=$(docker ps -aq | xargs -r docker inspect -f '{{.Name}} {{.HostConfig.Memory}}' 2>/dev/null)
+  limits=$(docker ps -aq | xargs -r docker inspect -f '{{.Name}} {{.HostConfig.Memory}} {{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}} {{.RestartCount}}' 2>/dev/null)
   docker ps -a --format '{{.Names}}\t{{.State}}\t{{.Image}}\t{{.Label "com.docker.compose.project"}}\t{{.Status}}' 2>/dev/null | sort |
     awk -F'\t' -v s="$stats" -v l="$limits" 'BEGIN { n = split(s, a, "\n"); for (i = 1; i <= n; i++) { split(a[i], f, "\t"); c[f[1]] = f[2]; m = f[3]; sub(/ \/.*/, "", m); u[f[1]] = m }
-        n = split(l, b, "\n"); for (i = 1; i <= n; i++) { split(b[i], g, " "); x = g[1]; sub("^/", "", x); lim[x] = (g[2] > 0) ? sprintf("%d MB", g[2] / 1048576) : "none" } }
-      { print $1 "\t" $2 "\t" (c[$1] ? c[$1] : "-") "\t" (u[$1] ? u[$1] : "-") "\t" lim[$1] "\t" $3 "\t" ($4 ? $4 : "-") "\t" $5 }' |
-    WEB_KEEP_ORDER=yes tsv_table NAME STATE CPU MEMORY LIMIT IMAGE PROJECT STATUS | jq -c '{generated: now | floor, installed: true, table: .}' | web_put docker
+        n = split(l, b, "\n"); for (i = 1; i <= n; i++) { split(b[i], g, " "); x = g[1]; sub("^/", "", x); lim[x] = (g[2] > 0) ? sprintf("%d MB", g[2] / 1048576) : "none"; hl[x] = g[3]; rs[x] = g[4] } }
+      { print $1 "\t" $2 "\t" (c[$1] ? c[$1] : "-") "\t" (u[$1] ? u[$1] : "-") "\t" lim[$1] "\t" $3 "\t" ($4 ? $4 : "-") "\t" $5 "\t" (hl[$1] ? hl[$1] : "-") "\t" (rs[$1] ? rs[$1] : 0) }' |
+    WEB_KEEP_ORDER=yes tsv_table NAME STATE CPU MEMORY LIMIT IMAGE PROJECT STATUS HEALTH RESTARTS | jq -c '{generated: now | floor, installed: true, table: .}' | web_put docker
 }
 web_top() {
   ps -eo comm,user:16,pcpu,rss,pid --sort=-pcpu --no-headers | head -n 40 | awk '{ printf "%s\t%s\t%s%%\t%d MB\t%s\n", $1, $2, $3, $4 / 1024, $5 }' |
@@ -90,6 +93,7 @@ web_security() { # tables of the last 24 hours, built in files and joined at the
   sudo_failures | tsv_table TIME USER PROBLEM COMMAND >"$d/sudo_failed"
   firewall_rows | tsv_table TIME FROM PORT PROTOCOL >"$d/firewall"
   account_rows | tsv_table TIME PROGRAM CHANGE >"$d/accounts"
+  ssh_now_rows | WEB_KEEP_ORDER=yes tsv_table USER FROM SINCE >"$d/ssh_now"
   # The full audit takes a few seconds; it is renewed every 10 minutes
   if [[ ! -s $WEB_DIR/audit.cache ]] || (( EPOCHSECONDS - $(stat -c %Y "$WEB_DIR/audit.cache") > 600 )); then
     security_audit 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '/^(PASS|WARN|FAIL|INFO) / { l = $1; $1 = ""; sub(/^ +/, ""); print l "\t" $0 }' | WEB_KEEP_ORDER=yes tsv_table RESULT CHECK >"$WEB_DIR/audit.cache"
@@ -98,8 +102,19 @@ web_security() { # tables of the last 24 hours, built in files and joined at the
   for f in "$d"/*; do [[ -s $f ]] || echo '{"columns":["-"],"rows":[]}' >"$f"; done
   jq -n -c '{generated: now | floor, tables: ($ARGS.named | with_entries(select(.value | type == "array")) | map_values(.[0]))}' \
     --slurpfile banned "$d/banned" --slurpfile f2b "$d/f2b" --slurpfile failed "$d/failed" --slurpfile logins "$d/logins" --slurpfile sudo "$d/sudo" \
-    --slurpfile sudo_failed "$d/sudo_failed" --slurpfile firewall "$d/firewall" --slurpfile accounts "$d/accounts" --slurpfile audit "$d/audit" | web_put security
+    --slurpfile sudo_failed "$d/sudo_failed" --slurpfile firewall "$d/firewall" --slurpfile accounts "$d/accounts" --slurpfile audit "$d/audit" --slurpfile ssh_now "$d/ssh_now" | web_put security
   rm -rf "${d:?}"
+}
+ssh_now_rows() { # USER FROM SINCE of open SSH sessions, from logind (works with and without utmp)
+  local id k v name host svc ts state
+  loginctl list-sessions --no-legend 2>/dev/null | awk '{ print $1 }' | while read -r id; do
+    name="" host="" svc="" ts="" state=""
+    while IFS='=' read -r k v; do
+      case $k in Name) name=$v ;; RemoteHost) host=$v ;; Service) svc=$v ;; Timestamp) ts=$v ;; State) state=$v ;; esac
+    done < <(loginctl show-session "$id" -p Name -p RemoteHost -p Service -p Timestamp -p State 2>/dev/null)
+    [[ $svc == sshd* && $state != closing ]] || continue
+    printf '%s\t%s\t%s\n' "$name" "${host:--}" "$(TZ=$(ui_tz) date -d "$ts" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo "$ts")"
+  done
 }
 web_logs() {
   local d f; d=$(mktemp -d) || return 1
@@ -128,17 +143,21 @@ web_maintenance() {
     WEB_KEEP_ORDER=yes tsv_table PACKAGE NEW CURRENT SOURCE >"$d/updates"
   systemctl list-units --state=failed --no-legend --plain 2>/dev/null | awk '{ u = $1; $1 = $2 = $3 = $4 = ""; sub(/^ +/, ""); print u "\t" $0 }' | WEB_KEEP_ORDER=yes tsv_table SERVICE DESCRIPTION >"$d/failed"
   { for s in docker web system; do
-      b=$(latest_scope_backup "$s"); printf '%s\t%s\t%s\t%s\n' "$(scope_title "$s")" "${b:+$(ts_text "$b")}" "$( [[ -n $b ]] && (( EPOCHSECONDS - $(ts_epoch "$b") < 93600 )) && echo ok || echo "${b:+old}${b:-none}")" "$(schedule_text "$s")"
+      b=$(latest_scope_backup "$s"); [[ -n $b ]] && ts_epoch "$b" >>"$d/epochs"; printf '%s\t%s\t%s\t%s\n' "$(scope_title "$s")" "${b:+$(ts_text "$b")}" "$( [[ -n $b ]] && (( EPOCHSECONDS - $(ts_epoch "$b") < 93600 )) && echo ok || echo "${b:+old}${b:-none}")" "$(schedule_text "$s")"
     done
-    while read -r s _; do b=$(db_backups "$s" | head -n 1); printf '%s\t%s\t%s\t%s\n' "Database $s" "${b:+$(ts_text "$b")}" "$( [[ -n $b ]] && (( EPOCHSECONDS - $(ts_epoch "$b") < 93600 )) && echo ok || echo "${b:+old}${b:-none}")" "daily at $(pg_auto_time "$s")"; done < <(pg_auto_list)
+    while read -r s _; do b=$(db_backups "$s" | head -n 1); [[ -n $b ]] && ts_epoch "$b" >>"$d/epochs"; printf '%s\t%s\t%s\t%s\n' "Database $s" "${b:+$(ts_text "$b")}" "$( [[ -n $b ]] && (( EPOCHSECONDS - $(ts_epoch "$b") < 93600 )) && echo ok || echo "${b:+old}${b:-none}")" "daily at $(pg_auto_time "$s")"; done < <(pg_auto_list)
   } | WEB_KEEP_ORDER=yes tsv_table BACKUP "LAST ONE" STATE SCHEDULE >"$d/backups"
-  for s in $(list_sites); do [[ $(conf_get "$SITES_DIR/$s.conf" SSL) == yes ]] && printf '%s\t%s\n' "$s" "$(cert_days "$s") days left"; done | WEB_KEEP_ORDER=yes tsv_table WEBSITE CERTIFICATE >"$d/certificates"
+  for s in $(list_sites); do [[ $(conf_get "$SITES_DIR/$s.conf" SSL) == yes ]] && b=$(cert_days "$s") && [[ -n $b ]] && echo "$b" >>"$d/certdays" && printf '%s\t%s\n' "$s" "$b days left"; done | WEB_KEEP_ORDER=yes tsv_table WEBSITE CERTIFICATE >"$d/certificates"
+  # Facts for the tiles: newest backup (epoch) and the certificate that ends first (days); null when there is none
+  local newest certmin
+  newest=$(sort -n "$d/epochs" 2>/dev/null | tail -n 1); certmin=$(sort -n "$d/certdays" 2>/dev/null | head -n 1); rm -f "$d/epochs" "$d/certdays"
   journalctl --list-boots --no-pager 2>/dev/null | awk 'NR > 1 { print $1 "\t" $4 " " $5 "\t" $8 " " $9 }' | tail -n 20 | tsv_table BOOT STARTED "LAST ENTRY" >"$d/boots"
   log_period() { echo "30 days"; }; package_rows | tsv_table TIME ACTION BY PACKAGES >"$d/packages"
   for f in "$d"/*; do [[ -s $f ]] || echo '{"columns":["-"],"rows":[]}' >"$f"; done
   jq -n -c --arg os "$(os_value PRETTY_NAME)" --arg us "$(pending_updates security)" --arg ua "$(pending_updates)" \
     --arg auto "$(auto_updates_on && echo on || echo off)" --arg fu "$(systemctl list-units --state=failed --no-legend 2>/dev/null | grep -c .)" \
-    '{generated: now | floor, facts: {os: $os, updates_security: $us, updates_total: $ua, auto_updates: $auto, failed_units: $fu}, tables: ($ARGS.named | with_entries(select(.value | type == "array")) | map_values(.[0]))}' \
+    --argjson newest "${newest:-null}" --argjson certmin "${certmin:-null}" \
+    '{generated: now | floor, facts: {os: $os, updates_security: $us, updates_total: $ua, auto_updates: $auto, failed_units: $fu, newest_backup: $newest, cert_days_min: $certmin}, tables: ($ARGS.named | with_entries(select(.value | type == "array")) | map_values(.[0]))}' \
     --slurpfile updates "$d/updates" --slurpfile failed "$d/failed" --slurpfile backups "$d/backups" --slurpfile certificates "$d/certificates" \
     --slurpfile boots "$d/boots" --slurpfile packages "$d/packages" | web_put maintenance
   rm -rf "${d:?}"
