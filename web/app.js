@@ -1,4 +1,5 @@
-// Server dashboard. Read-only: it only fetches data. All text goes through
+// Server dashboard. It only fetches data; the one exception is the Account page,
+// where the signed-in user changes their own password and ends their own sessions. All text goes through
 // textContent, so nothing from the server or the logs can run as code here.
 "use strict";
 
@@ -63,6 +64,40 @@ function stateClass(v) {
   return "";
 }
 
+// --- Thai descriptions -----------------------------------------------------------
+// One plain line under each page and card title: what it shows and what to look for
+const TH_PAGE = {
+  overview: "ภาพรวมของเครื่อง: ทรัพยากรที่ใช้อยู่ ปัญหาที่ต้องดู และสถานะของ container กับเว็บไซต์",
+  containers: "Container ทั้งหมดใน Docker พร้อมสถานะ การใช้ทรัพยากร และ log ล่าสุดของแต่ละตัว",
+  security: "เหตุการณ์ด้านความปลอดภัยใน 24 ชั่วโมงล่าสุด: ใครเข้าเครื่อง ใครถูกบล็อก และใครใช้ sudo",
+  logs: "Log ของระบบใน 24 ชั่วโมงล่าสุด เรียงจากใหม่ไปเก่า ใช้หาสาเหตุเมื่อมีอะไรผิดปกติ",
+  network: "พอร์ตที่เปิดอยู่ เว็บไซต์ที่ให้บริการ และการเชื่อมต่อที่ไฟร์วอลล์บล็อกไว้",
+  system: "อัปเดต service ที่ล้ม backup ใบรับรอง SSL ดิสก์ และโปรเซสที่ใช้ทรัพยากรมาก",
+  sessions: "ใครกำลังใช้ dashboard นี้อยู่ และประวัติการล็อกอินทั้งหมด",
+  more: "หน้าอื่นๆ ของ dashboard",
+  account: "บัญชีของคุณ: เปลี่ยนรหัสผ่าน และออกจากระบบบนอุปกรณ์อื่น",
+};
+const TH_CARD = {
+  "Problems right now": "ปัญหาที่ระบบตรวจเจอตอนนี้ เช่น ดิสก์ใกล้เต็มหรือ service ล้ม ถ้าว่างแปลว่าปกติ",
+  "Containers": "สถานะของแต่ละ container: จุดเขียวคือทำงานปกติ จุดแดงคือหยุดหรือล้ม",
+  "Websites": "เว็บไซต์บนเครื่องนี้ตอบหรือไม่ ตอบเร็วแค่ไหน และมี error เท่าไร",
+  "All containers": "ทุก container พร้อม CPU, RAM, health และจำนวนครั้งที่ restart ถ้า restart บ่อยแปลว่ามีปัญหา",
+  "Container logs": "ข้อความล่าสุดที่แต่ละ container พิมพ์ออกมา ใช้ดูว่าทำไมมันล้ม",
+  "On SSH now": "คนที่เชื่อมต่อ SSH อยู่ตอนนี้ ถ้าเห็นชื่อหรือ IP ที่ไม่รู้จัก ให้ตรวจสอบทันที",
+  "Security events": "ล็อกอินที่สำเร็จและล้มเหลว IP ที่ fail2ban แบน การใช้ sudo และผลตรวจความปลอดภัย",
+  "Logs": "เลือกประเภท log ด้านบน แล้วพิมพ์ค้นหาเพื่อกรองข้อความ",
+  "Ports in use": "พอร์ตที่โปรแกรมเปิดรอการเชื่อมต่อ และใครเข้าถึงได้บ้าง",
+  "Blocked by the firewall": "การเชื่อมต่อที่ไฟร์วอลล์ปฏิเสธ ส่วนใหญ่เป็นบอทสแกนพอร์ต ไม่ต้องกังวล",
+  "Disks": "พื้นที่และ inode ของแต่ละดิสก์ ถ้าเกิน 90% ควรลบไฟล์หรือขยายดิสก์",
+  "Processes": "โปรเซสที่ใช้ CPU มากที่สุด ใช้หาว่าอะไรทำให้เครื่องช้า",
+  "Maintenance": "อัปเดตที่รออยู่ service ที่ล้ม backup ใบรับรอง SSL และประวัติการรีบูต",
+  "Signed in now": "อุปกรณ์ที่ล็อกอิน dashboard อยู่ตอนนี้ \"Remembered\" คือเลือกให้จำไว้ 30 วัน",
+  "Sign-in history": "ประวัติการล็อกอิน รหัสผิด และการถูกบล็อกของ dashboard นี้",
+  "Your devices": "อุปกรณ์ที่ล็อกอินด้วยบัญชีนี้ ถ้าไม่รู้จักเครื่องไหน ให้กด Sign out แล้วเปลี่ยนรหัสผ่าน",
+  "Change password": "รหัสผ่านใหม่ต้องยาวอย่างน้อย 12 ตัวอักษร เมื่อเปลี่ยนแล้ว อุปกรณ์อื่นจะถูกออกจากระบบ",
+};
+const th = (text) => text ? el("p", { class: "th", lang: "th", text }) : "";
+
 // --- components ------------------------------------------------------------
 // "updated 4 s ago" for one section; red when the collector stopped
 function fresh(generated) {
@@ -71,7 +106,8 @@ function fresh(generated) {
 }
 function section(title, generated, ...children) {
   return el("section", { class: "card" },
-    el("div", { class: "card-head" }, el("h2", { text: title }), generated !== undefined ? fresh(generated) : ""),
+    el("div", { class: "card-head" }, el("div", { class: "card-title" }, el("h2", { text: title }), th(TH_CARD[title.split(",")[0]])),
+      generated !== undefined ? fresh(generated) : ""),
     el("div", { class: "card-body" }, ...children));
 }
 function staleNote(d) {
@@ -93,6 +129,12 @@ function ring(kind, pct, value, detail) {
     el("div", { class: "ring-name", text: names[kind] }),
     el("div", { class: "ring-dial" }, dial, el("div", { class: "ring-value" }, pct === null ? "-" : String(value), pct === null ? "" : el("small", { text: "%" }))),
     el("div", { class: "ring-detail", text: detail }));
+}
+// Small cards with one number each; level "warn" or "bad" colours the value. hint is Thai
+function tiles(list) {
+  return el("div", { class: "tiles" }, list.filter(Boolean).map(([name, value, hint, level]) =>
+    el("div", { class: "card tile" + (level ? " " + level : "") },
+      el("span", { class: "tile-label", text: name }), el("b", { class: "tile-value", text: value ?? "-" }), hint ? el("span", { class: "tile-hint", lang: "th", text: hint }) : "")));
 }
 // Several tables under one heading, switched with a segmented control
 function segmented(id, items) {
@@ -167,12 +209,16 @@ function statusList(rows, empty) {
 }
 
 // --- pages -------------------------------------------------------------
-const head = (title, sub) => el("div", { class: "page-head" }, el("h1", { text: title }), sub ? el("span", { class: "page-sub", text: sub }) : "");
+const head = (title, sub) => el("div", { class: "page-head" }, el("div", { class: "page-title" }, el("h1", { text: title }), th(TH_PAGE[state.page])),
+  sub ? el("span", { class: "page-sub", text: sub }) : "");
+const LOAD_TH = { normal: "ภาระงานปกติ", busy: "เครื่องเริ่มยุ่ง", overloaded: "งานล้นเครื่อง ควรตรวจโปรเซส" };
+const MORE = [["logs", "Logs"], ["network", "Network"], ["system", "System"], ["sessions", "Sign-ins"], ["account", "Account"]];
 const tablesOf = (d) => (d && d.tables) || {};
 
 const pages = {
   async overview() {
-    const [s, p, d, w] = await Promise.all([load("system"), load("problems"), load("docker"), load("websites")]);
+    const [s, p, d, w, m] = await Promise.all([load("system"), load("problems"), load("docker"), load("websites"), load("maintenance")]);
+    const f = (m && m.facts) || {};
     const out = [];
     if (s && !s.missing) {
       const root = (s.disks || []).find((x) => x.mount === "/") || (s.disks || [])[0] || {};
@@ -183,23 +229,32 @@ const pages = {
         ring("mem", memPct, Math.round(memPct), `${human(s.mem.used)} of ${human(s.mem.total)}`),
         ring("disk", root.pct ?? null, root.pct, `${human(root.used)} of ${human(root.size)}`),
         ring("swap", swapPct, Math.round(swapPct), s.swap.total ? `${human(s.swap.used)} of ${human(s.swap.total)}` : "No swap")));
-      out.push(el("div", { class: "pills" },
-        el("span", { class: "pill" }, "Down ", el("b", { text: `${human(s.net.rx)}/s` })),
-        el("span", { class: "pill" }, "Up ", el("b", { text: `${human(s.net.tx)}/s` })),
-        el("span", { class: "pill" }, "Server time ", el("b", { text: s.time })),
-        el("span", { class: "pill" }, "Clock ", el("b", { text: s.clock })),
-        s.reboot ? el("span", { class: "pill warn", text: "A reboot is needed to finish updates" }) : ""));
+      const backupAge = f.newest_backup ? Date.now() / 1000 - f.newest_backup : null;
+      const cert = f.cert_days_min;
+      out.push(tiles([
+        ["Uptime", duration(s.uptime), "เปิดเครื่องมานานเท่าไร"],
+        ["Load", `${s.load[0]} / ${s.cores} cores`, LOAD_TH[s.load_verdict], s.load_verdict === "overloaded" ? "bad" : s.load_verdict === "busy" ? "warn" : ""],
+        ["Down", `${human(s.net.rx)}/s`, "ข้อมูลที่เข้าเครื่องต่อวินาที"],
+        ["Up", `${human(s.net.tx)}/s`, "ข้อมูลที่ออกจากเครื่องต่อวินาที"],
+        ["Server time", String(s.time).split(" ").pop(), `${String(s.time).split(" ").slice(0, -1).join(" ")} นาฬิกา${s.clock === "correct" ? "ตรง" : "ไม่ตรง: " + s.clock}`, s.clock === "correct" ? "" : "warn"],
+        ["Reboot", s.reboot ? "Needed" : "Not needed", s.reboot ? "ต้องรีบูตเพื่อให้อัปเดตมีผล" : "ไม่ต้องรีบูต", s.reboot ? "warn" : ""],
+        ["Failed services", f.failed_units, "service ที่หยุดทำงานผิดปกติ ควรเป็น 0", Number(f.failed_units) > 0 ? "bad" : ""],
+        ["Security updates", f.updates_security, "อัปเดตความปลอดภัยที่ยังไม่ได้ติดตั้ง", Number(f.updates_security) > 0 ? "warn" : ""],
+        ["Newest backup", backupAge === null ? "None" : ago(f.newest_backup), "backup ล่าสุดของเครื่องนี้ ควรไม่เกิน 1 วัน",
+          backupAge === null ? "bad" : backupAge > 93600 ? "warn" : ""],
+        ["Certificates", cert === null || cert === undefined ? "No SSL" : `${cert} days`, "ใบรับรอง SSL ที่จะหมดอายุเร็วที่สุด",
+          cert === null || cert === undefined ? "" : cert < 3 ? "bad" : cert < 14 ? "warn" : ""]]));
     }
     const probs = (p && p.items) || [];
     const run = d && d.table ? d.table.rows.filter((r) => r[1] === "running").length : 0;
-    out.push(el("div", { class: "grid-2" },
+    out.push(el("div", { class: "grid-auto" },
       section("Problems right now", p && p.generated,
         probs.length ? statusList(probs.map((x) => [x, "failed", ""]), "") : el("p", { class: "all-clear", text: p && !p.missing ? "All checks pass" : "Not checked yet" })),
       section(d && d.table ? `Containers, ${run} of ${d.table.rows.length} running` : "Containers", d && d.generated,
         d && d.installed === false ? el("p", { class: "empty", text: "Docker is not installed." }) :
-          statusList(d && d.table ? d.table.rows.map((r) => [r[0], r[1], `${r[1]}, CPU ${r[2]}, memory ${r[3]}`]) : [], "No containers."))));
-    out.push(section("Websites", w && w.generated,
-      statusList(w && w.table ? w.table.rows.map((r) => [r[0], r[1], `HTTP ${r[1]}, ${r[2]}, ${r[4]} requests a minute`]) : [], "No websites yet.")));
+          statusList(d && d.table ? d.table.rows.map((r) => [r[0], r[1], `${r[1]}, CPU ${r[2]}, memory ${r[3]}`]) : [], "No containers.")),
+      section("Websites", w && w.generated,
+        statusList(w && w.table ? w.table.rows.map((r) => [r[0], r[1], `HTTP ${r[1]}, ${r[2]}, ${r[4]} requests a minute`]) : [], "No websites yet."))));
     return [head("Overview", s && s.os ? `${s.os}, up ${duration(s.uptime)}` : ""), staleNote(s), el("div", { class: "stack" }, out)];
   },
 
@@ -216,10 +271,12 @@ const pages = {
   async security() {
     const s = await load("security"); const t = tablesOf(s);
     const it = (key, lbl, opts) => ({ key, label: lbl, render: () => table("sec-" + key, t[key], opts) });
-    return [head("Security", "Last 24 hours"), staleNote(s), section("Security events", s && s.generated, segmented("security", [
+    return [head("Security", "Last 24 hours"), staleNote(s), el("div", { class: "stack" },
+      section("On SSH now", s && s.generated, table("sec-ssh-now", t.ssh_now, { pick: 0, empty: "Nobody is connected over SSH right now." })),
+      section("Security events", s && s.generated, segmented("security", [
       it("banned", "Banned now", { empty: "Nobody is banned right now." }), it("f2b", "fail2ban", { pick: 2, state: 1 }),
       it("failed", "Failed logins", { pick: 2 }), it("logins", "Logins"), it("sudo", "sudo"), it("sudo_failed", "sudo refused"),
-      it("firewall", "Firewall"), it("accounts", "Accounts"), it("audit", "Audit", { state: 0, pick: 0 })]))];
+      it("firewall", "Firewall"), it("accounts", "Accounts"), it("audit", "Audit", { state: 0, pick: 0 })])))];
   },
 
   async logs() {
@@ -238,17 +295,20 @@ const pages = {
   },
 
   async system() {
-    const [m, top] = await Promise.all([load("maintenance"), load("top")]);
+    const [m, top, sy] = await Promise.all([load("maintenance"), load("top"), load("system")]);
+    const disks = sy && sy.disks ? { columns: ["MOUNT", "SIZE", "USED", "SPACE", "INODES"],
+      rows: sy.disks.map((x) => [x.mount, human(x.size), human(x.used), x.pct + "%", x.inodes_pct === null || x.inodes_pct === undefined ? "-" : x.inodes_pct + "%"]) } : null;
     const t = Object.assign({}, tablesOf(m), { top: top && top.table });
     const f = (m && m.facts) || {};
     const it = (key, lbl, opts) => ({ key, label: lbl, render: () => table("sys-" + key, t[key], opts) });
     return [head("System", f.os || ""), staleNote(m),
-      el("div", { class: "pills" },
-        el("span", { class: "pill" + (Number(f.updates_security) > 0 ? " warn" : "") }, "Security updates ", el("b", { text: f.updates_security ?? "-" })),
-        el("span", { class: "pill" }, "All updates ", el("b", { text: f.updates_total ?? "-" })),
-        el("span", { class: "pill" }, "Automatic updates ", el("b", { text: f.auto_updates ?? "-" })),
-        el("span", { class: "pill" + (Number(f.failed_units) > 0 ? " warn" : "") }, "Failed services ", el("b", { text: f.failed_units ?? "-" }))),
+      tiles([
+        ["Security updates", f.updates_security, "อัปเดตความปลอดภัยที่ยังไม่ได้ติดตั้ง", Number(f.updates_security) > 0 ? "warn" : ""],
+        ["All updates", f.updates_total, "อัปเดตทั้งหมดที่รอติดตั้ง"],
+        ["Automatic updates", f.auto_updates, "ติดตั้งอัปเดตความปลอดภัยให้เองทุกวัน", f.auto_updates === "on" ? "" : "warn"],
+        ["Failed services", f.failed_units, "service ที่หยุดทำงานผิดปกติ ควรเป็น 0", Number(f.failed_units) > 0 ? "bad" : ""]]),
       el("div", { class: "stack" },
+        section("Disks", sy && sy.generated, table("sys-disks", disks, { pick: -1 })),
         section("Processes", top && top.generated, table("sys-top", t.top, { pick: -1 })),
         section("Maintenance", m && m.generated, segmented("system", [
           it("updates", "Updates"), it("failed", "Failed services"), it("backups", "Backups", { state: 2 }),
@@ -257,12 +317,49 @@ const pages = {
 
   async sessions() {
     let s; try { s = await api("/api/sessions"); } catch { s = null; }
-    const act = s ? { columns: ["USER", "FROM", "VIA", "SINCE", "LAST SEEN", "BROWSER"], rows: s.active.map((x) => [x.user, x.ip, x.via, clock(x.created), ago(x.seen), browser(x.agent || "")]) } : null;
-    const names = { login: "signed in", logout: "signed out", login_failed: "wrong password", blocked: "blocked: too many tries", expired: "session expired" };
+    const act = s ? { columns: ["USER", "FROM", "VIA", "SINCE", "LAST SEEN", "BROWSER", "REMEMBERED"],
+      rows: s.active.map((x) => [x.user, x.ip, x.via, clock(x.created), ago(x.seen), browser(x.agent || ""), x.remember ? "30 days" : "no"]) } : null;
+    const names = { login: "signed in", logout: "signed out", login_failed: "wrong password", blocked: "blocked: too many tries", expired: "session expired",
+      password_changed: "password changed", password_wrong: "wrong current password", ended_session: "ended a session" };
     const hist = s ? { columns: ["TIME", "EVENT", "USER", "FROM", "VIA"], rows: s.history.map((x) => [clock(x.time), names[x.event] || x.event, x.user, x.ip, x.via]) } : null;
-    return [head("Sign-ins", "Accounts are managed in the server-manager menu."), el("div", { class: "stack" },
+    return [head("Sign-ins", "Add or remove accounts in the server-manager menu."), el("div", { class: "stack" },
       section("Signed in now", s && s.now, table("sess", act, { pick: 0 })),
       section("Sign-in history", s && s.now, table("hist", hist, { pick: 1, state: 1 })))];
+  },
+
+  async more() {
+    return [head("More"), el("nav", { class: "more-list card", "aria-label": "More pages" }, MORE.map(([key, name]) =>
+      el("a", { href: "#" + key }, el("span", { class: "more-name", text: name }), th(TH_PAGE[key]))))];
+  },
+
+  async account() {
+    let a; try { a = await api("/api/account"); } catch { a = null; }
+    const msg = el("p", { id: "pw-msg", class: "form-msg", role: "status" });
+    const end = async (body) => { try { await api("/api/sessions/end", { method: "POST", body: JSON.stringify(body) }); } catch { /* shown by the next render */ } render(false); };
+    const devices = a ? el("ul", { class: "list" }, a.sessions.map((x) => el("li", { class: "cell nodot device" },
+      el("div", { class: "cell-main", text: browser(x.agent || "") + (x.current ? " (this device)" : "") }),
+      el("div", { class: "cell-sub", text: `From ${x.ip} via ${x.via}, since ${clock(x.created)}, last seen ${ago(x.seen)}${x.remember ? ", remembered for 30 days" : ""}` }),
+      x.current ? "" : el("button", { class: "button", type: "button", text: "Sign out", onclick: () => end({ id: x.id }) })))) : el("p", { class: "empty", text: "Could not load your sessions." });
+    const field = (id, text, auto) => el("div", { class: "field" }, el("label", { for: id, text }), el("input", { id, type: "password", autocomplete: auto, required: true }));
+    const form = el("form", { id: "pw-form", class: "form" },
+      field("cur", "Current password", "current-password"), field("new", "New password", "new-password"), field("new2", "New password again", "new-password"),
+      msg, el("button", { class: "primary", type: "submit", text: "Change password" }));
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const cur = $("#cur").value, nw = $("#new").value;
+      msg.className = "form-msg bad";
+      if (nw.length < 12) { msg.textContent = "The new password needs at least 12 characters."; return; }
+      if (nw !== $("#new2").value) { msg.textContent = "The two new passwords are not the same."; return; }
+      try {
+        const r = await api("/api/password", { method: "POST", body: JSON.stringify({ current: cur, new: nw }) });
+        form.reset(); msg.className = "form-msg ok";
+        msg.textContent = r.ended ? `Password changed. ${r.ended} other device${r.ended > 1 ? "s were" : " was"} signed out.` : "Password changed.";
+      } catch (e) { if (e.message !== "signed out") msg.textContent = e.message; }
+    });
+    const others = a ? a.sessions.filter((x) => !x.current).length : 0;
+    return [head("Account", a ? "Signed in as " + a.user : ""), el("div", { class: "grid-auto" },
+      section("Your devices", undefined, devices, others > 1 ? el("div", { class: "more" }, el("button", { class: "button", type: "button", text: "Sign out everywhere else", onclick: () => end({ others: true }) })) : ""),
+      section("Change password", undefined, form))];
   },
 };
 
@@ -295,12 +392,19 @@ async function render(first) {
     $("#fresh").replaceWith(Object.assign(fresh(s.generated), { id: "fresh" }));
   }
 }
+// Pages with a form or no live data are not redrawn every 5 seconds (it would clear what is typed)
+const NO_POLL = new Set(["more", "account"]);
+function markNav() {
+  // On phones the pages behind "More" light up the More tab
+  const cur = phone.matches && MORE.some(([k]) => k === state.page) ? "more" : state.page;
+  for (const a of document.querySelectorAll(".nav a")) {
+    if (a.dataset.page === cur) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+}
 function go() {
   const p = (location.hash || "#overview").slice(1);
   state.page = pages[p] ? p : "overview";
-  for (const a of document.querySelectorAll(".nav a")) {
-    if (a.dataset.page === state.page) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
-  }
+  markNav();
   render(true);
   $("#main").focus({ preventScroll: true });
   schedule();
@@ -308,7 +412,7 @@ function go() {
 function schedule() {
   clearInterval(state.timer);
   // Every page refreshes every 5 seconds, but not while the tab is hidden
-  state.timer = setInterval(() => { if (!document.hidden && !$("#app").hidden) render(false); }, 5000);
+  state.timer = setInterval(() => { if (!document.hidden && !$("#app").hidden && !NO_POLL.has(state.page)) render(false); }, 5000);
 }
 
 function showLogin(msg) {
@@ -330,7 +434,7 @@ $("#login-form").addEventListener("submit", async (ev) => {
   b.disabled = true; b.textContent = "Signing in";
   try {
     const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: $("#u").value.trim(), password: $("#p").value }) });
+      body: JSON.stringify({ username: $("#u").value.trim(), password: $("#p").value, remember: $("#remember").checked }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { $("#login-error").textContent = j.error || "Sign-in failed."; $("#p").select(); return; }
     $("#p").value = ""; state.user = j.user; showApp();
@@ -342,8 +446,8 @@ $("#logout").addEventListener("click", async () => {
   state.data = {}; showLogin("Signed out.");
 });
 window.addEventListener("hashchange", go);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("#app").hidden) render(false); });
-phone.addEventListener("change", () => { if (!$("#app").hidden) render(false); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("#app").hidden && !NO_POLL.has(state.page)) render(false); });
+phone.addEventListener("change", () => { markNav(); if (!$("#app").hidden && !NO_POLL.has(state.page)) render(false); });
 
 (async () => {
   try { const me = await api("/api/me"); state.user = me.user; showApp(); }

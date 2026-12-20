@@ -449,6 +449,7 @@ SMWEB_EOF
     <input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
     <label for="p">Password</label>
     <input id="p" name="password" type="password" autocomplete="current-password" required>
+    <label class="remember" for="remember"><input id="remember" type="checkbox"> Remember me on this device (30 days)</label>
     <p id="login-error" class="login-error" role="alert"></p>
     <button type="submit" id="login-button">Sign in</button>
   </form>
@@ -463,10 +464,12 @@ SMWEB_EOF
     <a href="#overview" data-page="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h16M6 14l4-5 3 3 5-6"/></svg><span>Overview</span></a>
     <a href="#containers" data-page="containers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v4H4zM4 13h16v4H4z"/></svg><span>Docker</span></a>
     <a href="#security" data-page="security"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg><span>Security</span></a>
-    <a href="#logs" data-page="logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6zM9 8h6M9 12h6M9 16h4"/></svg><span>Logs</span></a>
-    <a href="#network" data-page="network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16M7 7l10 10M17 7L7 17"/></svg><span>Network</span></a>
-    <a href="#system" data-page="system"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span>System</span></a>
-    <a href="#sessions" data-page="sessions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c1-4 4-6 8-6s7 2 8 6"/></svg><span>Sign-ins</span></a>
+    <a href="#more" data-page="more" class="phone-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span>More</span></a>
+    <a href="#logs" data-page="logs" class="desk-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6zM9 8h6M9 12h6M9 16h4"/></svg><span>Logs</span></a>
+    <a href="#network" data-page="network" class="desk-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16M7 7l10 10M17 7L7 17"/></svg><span>Network</span></a>
+    <a href="#system" data-page="system" class="desk-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span>System</span></a>
+    <a href="#sessions" data-page="sessions" class="desk-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c1-4 4-6 8-6s7 2 8 6"/></svg><span>Sign-ins</span></a>
+    <a href="#account" data-page="account" class="desk-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 15a4 4 0 110-8 4 4 0 010 8zM12 11h9M18 11v3M21 11v2"/></svg><span>Account</span></a>
   </nav>
   <main id="main" class="main" tabindex="-1"></main>
 </div>
@@ -519,9 +522,11 @@ SMWEB_EOF
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; font-size: 15px; }
+/* Desktops: a little smaller, so a whole page fits at 100% zoom */
+@media (min-width: 1200px) { html { font-size: 14px; } }
 body {
-  margin: 0; min-height: 100vh; color: var(--text); font: 15px/1.45 var(--font); -webkit-font-smoothing: antialiased;
+  margin: 0; min-height: 100vh; color: var(--text); font: 1rem/1.45 var(--font); -webkit-font-smoothing: antialiased;
   background: linear-gradient(160deg, var(--bg-1) 0%, var(--bg-2) 55%, var(--bg-3) 100%) fixed;
 }
 [hidden] { display: none !important; }
@@ -534,16 +539,22 @@ h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
 .card { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px 10px; }
 .card-head h2 { font-size: 1.15rem; font-weight: 700; }
+.card-title, .page-title { min-width: 0; }
+.th { margin: 2px 0 0; color: var(--text-2); font-size: .84rem; font-weight: 450; line-height: 1.5; }
+.page-title .th { font-size: .95rem; margin-top: 4px; max-width: 70ch; }
 .card-body { padding: 0 18px 16px; }
 .fresh { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border);
   background: var(--surface-strong); color: var(--text-2); font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fresh::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
 .fresh.old::before { background: var(--bad); }
-.pill { display: inline-flex; align-items: baseline; gap: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border);
-  background: var(--surface); font-size: .85rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.pill b { color: var(--text); font-weight: 650; }
-.pill.warn { border-color: color-mix(in srgb, var(--warn) 50%, var(--border)); color: var(--warn-text); }
-.pills { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Tiles: one fact each, all the same size */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 12px; }
+.tile { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; min-width: 0; border-radius: var(--radius-s); }
+.tile-label { color: var(--text-2); font-size: .8rem; font-weight: 600; }
+.tile-value { font-size: 1.3rem; font-weight: 750; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tile-hint { color: var(--text-2); font-size: .76rem; line-height: 1.4; margin-top: auto; }
+.tile.warn { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); } .tile.warn .tile-value { color: var(--warn-text); }
+.tile.bad { border-color: color-mix(in srgb, var(--bad) 55%, var(--border)); } .tile.bad .tile-value { color: var(--bad-text); }
 .stale-note { margin: 0 0 14px; padding: 12px 16px; border-radius: var(--radius-s); border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--border));
   background: color-mix(in srgb, var(--bad) 10%, var(--surface)); color: var(--bad-text); font-weight: 550; }
 
@@ -555,6 +566,8 @@ h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
 .login label { display: block; font-size: .85rem; font-weight: 600; color: var(--text-2); margin: 14px 0 6px; }
 .login input { width: 100%; padding: 12px 14px; border-radius: var(--radius-s); border: 1px solid var(--border-strong); background: var(--surface-strong); }
 .login-error { min-height: 1.4em; color: var(--bad-text); font-size: .9rem; margin: 12px 0 4px; }
+.login label.remember { display: flex; align-items: center; gap: 9px; margin: 14px 0 0; font-weight: 500; color: var(--text); cursor: pointer; }
+.remember input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); flex: none; }
 .login button { width: 100%; padding: 13px; border: 0; border-radius: 14px; background: var(--accent); color: #fff; font-weight: 650; font-size: 1rem; cursor: pointer; }
 .login button:disabled { opacity: .6; cursor: wait; }
 
@@ -573,26 +586,45 @@ h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
 .nav a:hover { background: var(--fill); }
 .nav a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 16%, var(--surface-strong)); color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
 .nav svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.main { padding: 18px 26px 64px; width: 100%; max-width: 1240px; min-width: 0; }
+.main { padding: 18px 26px 64px; width: 100%; max-width: 1680px; min-width: 0; }
 .main:focus { outline: none; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 6px 0 18px; }
 .page-head h1 { font-size: 2.1rem; font-weight: 800; line-height: 1.1; }
 .page-sub { color: var(--text-2); font-size: .92rem; }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.grid-auto { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
+.nav .phone-only { display: none; }
+
+/* --- More and Account ------------------------------------------------------------ */
+.more-list { display: flex; flex-direction: column; padding: 4px 0; }
+.more-list a { display: block; padding: 14px 18px; border-top: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.more-list a:first-child { border-top: 0; }
+.more-list a:hover { background: var(--fill); }
+.more-name { font-weight: 650; font-size: 1.05rem; }
+.more-name::after { content: " \203A"; color: var(--text-2); }
+.device { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.device .cell-main, .device .cell-sub { grid-column: 1; }
+.device .button { grid-column: 2; grid-row: 1 / span 2; }
+.form { display: grid; gap: 12px; max-width: 420px; }
+.field label { display: block; font-size: .85rem; font-weight: 600; color: var(--text-2); margin-bottom: 6px; }
+.field input { width: 100%; padding: 11px 14px; border-radius: var(--radius-s); border: 1px solid var(--border-strong); background: var(--surface-strong); }
+.form-msg { min-height: 1.4em; margin: 0; font-size: .9rem; font-weight: 550; }
+.form-msg.ok { color: var(--ok-text); } .form-msg.bad { color: var(--bad-text); }
+.primary { justify-self: start; padding: 11px 20px; border: 0; border-radius: 14px; background: var(--accent); color: #fff; font-weight: 650; cursor: pointer; }
 
 /* --- rings ------------------------------------------------------------------- */
 .rings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .ring { padding: 16px; display: grid; justify-items: center; gap: 6px; text-align: center; min-width: 0; }
 .ring-name { font-weight: 650; color: var(--text-2); font-size: .88rem; }
-.ring-dial { position: relative; width: 112px; height: 112px; }
+.ring-dial { position: relative; width: 96px; height: 96px; }
 .ring-dial svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .ring-track { fill: none; stroke: var(--fill); stroke-width: 10; }
 .ring-arc { fill: none; stroke-width: 10; stroke-linecap: round; transition: stroke-dasharray .6s ease; }
 .ring-cpu .ring-arc { stroke: var(--cpu); } .ring-mem .ring-arc { stroke: var(--mem); }
 .ring-disk .ring-arc { stroke: var(--disk); } .ring-swap .ring-arc { stroke: var(--swap); }
 .ring.warn .ring-arc { stroke: var(--warn); } .ring.bad .ring-arc { stroke: var(--bad); }
-.ring-value { position: absolute; inset: 0; display: flex; align-items: baseline; justify-content: center; padding-top: 38%; line-height: 1; gap: 1px; font-size: 1.7rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.ring-value { position: absolute; inset: 0; display: flex; align-items: baseline; justify-content: center; padding-top: 38%; line-height: 1; gap: 1px; font-size: 1.55rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 .ring-value small { font-size: .9rem; font-weight: 600; color: var(--text-2); }
 .ring-detail { font-size: .8rem; color: var(--text-2); font-variant-numeric: tabular-nums; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -643,10 +675,14 @@ td.time { white-space: nowrap; width: 1%; color: var(--text-2); font-variant-num
     flex-direction: row; justify-content: space-between; gap: 0; padding: 6px; border-radius: 26px; border-color: var(--border-strong);
     background: rgb(255 255 255 / .96);    /* nearly solid: page content must not show through the bar */
     box-shadow: 0 10px 30px rgba(40, 50, 100, .18); }
-  .nav a { flex: 1 1 0; flex-direction: column; gap: 2px; padding: 7px 0; font-size: .62rem; border-radius: 20px; min-width: 0; white-space: nowrap; }
+  .nav a { flex: 1 1 0; flex-direction: column; gap: 2px; padding: 7px 0; font-size: .7rem; border-radius: 20px; min-width: 0; white-space: nowrap; }
   .nav a span { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .nav svg { width: 22px; height: 22px; }
   .main { padding: 8px 14px 120px; }
+  .nav .phone-only { display: flex; }
+  .nav .desk-only { display: none; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .page-title .th { font-size: .9rem; }
   .page-head h1 { font-size: 2.125rem; }
   .rings { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .ring-dial { width: 96px; height: 96px; }
@@ -658,9 +694,11 @@ td.time { white-space: nowrap; width: 1%; color: var(--text-2); font-variant-num
 @media (max-width: 760px) and (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .nav { background-color: color-mix(in srgb, var(--bg-1) 92%, white 8%); } }
 :root[data-theme="dark"] .nav { background-color: color-mix(in srgb, var(--bg-1) 92%, white 8%); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.nav a[data-page="more"] svg { stroke-width: 3.4; }
 SMWEB_EOF
   cat >"$1/app.js" <<'SMWEB_EOF'
-// Server dashboard. Read-only: it only fetches data. All text goes through
+// Server dashboard. It only fetches data; the one exception is the Account page,
+// where the signed-in user changes their own password and ends their own sessions. All text goes through
 // textContent, so nothing from the server or the logs can run as code here.
 "use strict";
 
@@ -725,6 +763,40 @@ function stateClass(v) {
   return "";
 }
 
+// --- Thai descriptions -----------------------------------------------------------
+// One plain line under each page and card title: what it shows and what to look for
+const TH_PAGE = {
+  overview: "ภาพรวมของเครื่อง: ทรัพยากรที่ใช้อยู่ ปัญหาที่ต้องดู และสถานะของ container กับเว็บไซต์",
+  containers: "Container ทั้งหมดใน Docker พร้อมสถานะ การใช้ทรัพยากร และ log ล่าสุดของแต่ละตัว",
+  security: "เหตุการณ์ด้านความปลอดภัยใน 24 ชั่วโมงล่าสุด: ใครเข้าเครื่อง ใครถูกบล็อก และใครใช้ sudo",
+  logs: "Log ของระบบใน 24 ชั่วโมงล่าสุด เรียงจากใหม่ไปเก่า ใช้หาสาเหตุเมื่อมีอะไรผิดปกติ",
+  network: "พอร์ตที่เปิดอยู่ เว็บไซต์ที่ให้บริการ และการเชื่อมต่อที่ไฟร์วอลล์บล็อกไว้",
+  system: "อัปเดต service ที่ล้ม backup ใบรับรอง SSL ดิสก์ และโปรเซสที่ใช้ทรัพยากรมาก",
+  sessions: "ใครกำลังใช้ dashboard นี้อยู่ และประวัติการล็อกอินทั้งหมด",
+  more: "หน้าอื่นๆ ของ dashboard",
+  account: "บัญชีของคุณ: เปลี่ยนรหัสผ่าน และออกจากระบบบนอุปกรณ์อื่น",
+};
+const TH_CARD = {
+  "Problems right now": "ปัญหาที่ระบบตรวจเจอตอนนี้ เช่น ดิสก์ใกล้เต็มหรือ service ล้ม ถ้าว่างแปลว่าปกติ",
+  "Containers": "สถานะของแต่ละ container: จุดเขียวคือทำงานปกติ จุดแดงคือหยุดหรือล้ม",
+  "Websites": "เว็บไซต์บนเครื่องนี้ตอบหรือไม่ ตอบเร็วแค่ไหน และมี error เท่าไร",
+  "All containers": "ทุก container พร้อม CPU, RAM, health และจำนวนครั้งที่ restart ถ้า restart บ่อยแปลว่ามีปัญหา",
+  "Container logs": "ข้อความล่าสุดที่แต่ละ container พิมพ์ออกมา ใช้ดูว่าทำไมมันล้ม",
+  "On SSH now": "คนที่เชื่อมต่อ SSH อยู่ตอนนี้ ถ้าเห็นชื่อหรือ IP ที่ไม่รู้จัก ให้ตรวจสอบทันที",
+  "Security events": "ล็อกอินที่สำเร็จและล้มเหลว IP ที่ fail2ban แบน การใช้ sudo และผลตรวจความปลอดภัย",
+  "Logs": "เลือกประเภท log ด้านบน แล้วพิมพ์ค้นหาเพื่อกรองข้อความ",
+  "Ports in use": "พอร์ตที่โปรแกรมเปิดรอการเชื่อมต่อ และใครเข้าถึงได้บ้าง",
+  "Blocked by the firewall": "การเชื่อมต่อที่ไฟร์วอลล์ปฏิเสธ ส่วนใหญ่เป็นบอทสแกนพอร์ต ไม่ต้องกังวล",
+  "Disks": "พื้นที่และ inode ของแต่ละดิสก์ ถ้าเกิน 90% ควรลบไฟล์หรือขยายดิสก์",
+  "Processes": "โปรเซสที่ใช้ CPU มากที่สุด ใช้หาว่าอะไรทำให้เครื่องช้า",
+  "Maintenance": "อัปเดตที่รออยู่ service ที่ล้ม backup ใบรับรอง SSL และประวัติการรีบูต",
+  "Signed in now": "อุปกรณ์ที่ล็อกอิน dashboard อยู่ตอนนี้ \"Remembered\" คือเลือกให้จำไว้ 30 วัน",
+  "Sign-in history": "ประวัติการล็อกอิน รหัสผิด และการถูกบล็อกของ dashboard นี้",
+  "Your devices": "อุปกรณ์ที่ล็อกอินด้วยบัญชีนี้ ถ้าไม่รู้จักเครื่องไหน ให้กด Sign out แล้วเปลี่ยนรหัสผ่าน",
+  "Change password": "รหัสผ่านใหม่ต้องยาวอย่างน้อย 12 ตัวอักษร เมื่อเปลี่ยนแล้ว อุปกรณ์อื่นจะถูกออกจากระบบ",
+};
+const th = (text) => text ? el("p", { class: "th", lang: "th", text }) : "";
+
 // --- components ------------------------------------------------------------
 // "updated 4 s ago" for one section; red when the collector stopped
 function fresh(generated) {
@@ -733,7 +805,8 @@ function fresh(generated) {
 }
 function section(title, generated, ...children) {
   return el("section", { class: "card" },
-    el("div", { class: "card-head" }, el("h2", { text: title }), generated !== undefined ? fresh(generated) : ""),
+    el("div", { class: "card-head" }, el("div", { class: "card-title" }, el("h2", { text: title }), th(TH_CARD[title.split(",")[0]])),
+      generated !== undefined ? fresh(generated) : ""),
     el("div", { class: "card-body" }, ...children));
 }
 function staleNote(d) {
@@ -755,6 +828,12 @@ function ring(kind, pct, value, detail) {
     el("div", { class: "ring-name", text: names[kind] }),
     el("div", { class: "ring-dial" }, dial, el("div", { class: "ring-value" }, pct === null ? "-" : String(value), pct === null ? "" : el("small", { text: "%" }))),
     el("div", { class: "ring-detail", text: detail }));
+}
+// Small cards with one number each; level "warn" or "bad" colours the value. hint is Thai
+function tiles(list) {
+  return el("div", { class: "tiles" }, list.filter(Boolean).map(([name, value, hint, level]) =>
+    el("div", { class: "card tile" + (level ? " " + level : "") },
+      el("span", { class: "tile-label", text: name }), el("b", { class: "tile-value", text: value ?? "-" }), hint ? el("span", { class: "tile-hint", lang: "th", text: hint }) : "")));
 }
 // Several tables under one heading, switched with a segmented control
 function segmented(id, items) {
@@ -829,12 +908,16 @@ function statusList(rows, empty) {
 }
 
 // --- pages -------------------------------------------------------------
-const head = (title, sub) => el("div", { class: "page-head" }, el("h1", { text: title }), sub ? el("span", { class: "page-sub", text: sub }) : "");
+const head = (title, sub) => el("div", { class: "page-head" }, el("div", { class: "page-title" }, el("h1", { text: title }), th(TH_PAGE[state.page])),
+  sub ? el("span", { class: "page-sub", text: sub }) : "");
+const LOAD_TH = { normal: "ภาระงานปกติ", busy: "เครื่องเริ่มยุ่ง", overloaded: "งานล้นเครื่อง ควรตรวจโปรเซส" };
+const MORE = [["logs", "Logs"], ["network", "Network"], ["system", "System"], ["sessions", "Sign-ins"], ["account", "Account"]];
 const tablesOf = (d) => (d && d.tables) || {};
 
 const pages = {
   async overview() {
-    const [s, p, d, w] = await Promise.all([load("system"), load("problems"), load("docker"), load("websites")]);
+    const [s, p, d, w, m] = await Promise.all([load("system"), load("problems"), load("docker"), load("websites"), load("maintenance")]);
+    const f = (m && m.facts) || {};
     const out = [];
     if (s && !s.missing) {
       const root = (s.disks || []).find((x) => x.mount === "/") || (s.disks || [])[0] || {};
@@ -845,23 +928,32 @@ const pages = {
         ring("mem", memPct, Math.round(memPct), `${human(s.mem.used)} of ${human(s.mem.total)}`),
         ring("disk", root.pct ?? null, root.pct, `${human(root.used)} of ${human(root.size)}`),
         ring("swap", swapPct, Math.round(swapPct), s.swap.total ? `${human(s.swap.used)} of ${human(s.swap.total)}` : "No swap")));
-      out.push(el("div", { class: "pills" },
-        el("span", { class: "pill" }, "Down ", el("b", { text: `${human(s.net.rx)}/s` })),
-        el("span", { class: "pill" }, "Up ", el("b", { text: `${human(s.net.tx)}/s` })),
-        el("span", { class: "pill" }, "Server time ", el("b", { text: s.time })),
-        el("span", { class: "pill" }, "Clock ", el("b", { text: s.clock })),
-        s.reboot ? el("span", { class: "pill warn", text: "A reboot is needed to finish updates" }) : ""));
+      const backupAge = f.newest_backup ? Date.now() / 1000 - f.newest_backup : null;
+      const cert = f.cert_days_min;
+      out.push(tiles([
+        ["Uptime", duration(s.uptime), "เปิดเครื่องมานานเท่าไร"],
+        ["Load", `${s.load[0]} / ${s.cores} cores`, LOAD_TH[s.load_verdict], s.load_verdict === "overloaded" ? "bad" : s.load_verdict === "busy" ? "warn" : ""],
+        ["Down", `${human(s.net.rx)}/s`, "ข้อมูลที่เข้าเครื่องต่อวินาที"],
+        ["Up", `${human(s.net.tx)}/s`, "ข้อมูลที่ออกจากเครื่องต่อวินาที"],
+        ["Server time", String(s.time).split(" ").pop(), `${String(s.time).split(" ").slice(0, -1).join(" ")} นาฬิกา${s.clock === "correct" ? "ตรง" : "ไม่ตรง: " + s.clock}`, s.clock === "correct" ? "" : "warn"],
+        ["Reboot", s.reboot ? "Needed" : "Not needed", s.reboot ? "ต้องรีบูตเพื่อให้อัปเดตมีผล" : "ไม่ต้องรีบูต", s.reboot ? "warn" : ""],
+        ["Failed services", f.failed_units, "service ที่หยุดทำงานผิดปกติ ควรเป็น 0", Number(f.failed_units) > 0 ? "bad" : ""],
+        ["Security updates", f.updates_security, "อัปเดตความปลอดภัยที่ยังไม่ได้ติดตั้ง", Number(f.updates_security) > 0 ? "warn" : ""],
+        ["Newest backup", backupAge === null ? "None" : ago(f.newest_backup), "backup ล่าสุดของเครื่องนี้ ควรไม่เกิน 1 วัน",
+          backupAge === null ? "bad" : backupAge > 93600 ? "warn" : ""],
+        ["Certificates", cert === null || cert === undefined ? "No SSL" : `${cert} days`, "ใบรับรอง SSL ที่จะหมดอายุเร็วที่สุด",
+          cert === null || cert === undefined ? "" : cert < 3 ? "bad" : cert < 14 ? "warn" : ""]]));
     }
     const probs = (p && p.items) || [];
     const run = d && d.table ? d.table.rows.filter((r) => r[1] === "running").length : 0;
-    out.push(el("div", { class: "grid-2" },
+    out.push(el("div", { class: "grid-auto" },
       section("Problems right now", p && p.generated,
         probs.length ? statusList(probs.map((x) => [x, "failed", ""]), "") : el("p", { class: "all-clear", text: p && !p.missing ? "All checks pass" : "Not checked yet" })),
       section(d && d.table ? `Containers, ${run} of ${d.table.rows.length} running` : "Containers", d && d.generated,
         d && d.installed === false ? el("p", { class: "empty", text: "Docker is not installed." }) :
-          statusList(d && d.table ? d.table.rows.map((r) => [r[0], r[1], `${r[1]}, CPU ${r[2]}, memory ${r[3]}`]) : [], "No containers."))));
-    out.push(section("Websites", w && w.generated,
-      statusList(w && w.table ? w.table.rows.map((r) => [r[0], r[1], `HTTP ${r[1]}, ${r[2]}, ${r[4]} requests a minute`]) : [], "No websites yet.")));
+          statusList(d && d.table ? d.table.rows.map((r) => [r[0], r[1], `${r[1]}, CPU ${r[2]}, memory ${r[3]}`]) : [], "No containers.")),
+      section("Websites", w && w.generated,
+        statusList(w && w.table ? w.table.rows.map((r) => [r[0], r[1], `HTTP ${r[1]}, ${r[2]}, ${r[4]} requests a minute`]) : [], "No websites yet."))));
     return [head("Overview", s && s.os ? `${s.os}, up ${duration(s.uptime)}` : ""), staleNote(s), el("div", { class: "stack" }, out)];
   },
 
@@ -878,10 +970,12 @@ const pages = {
   async security() {
     const s = await load("security"); const t = tablesOf(s);
     const it = (key, lbl, opts) => ({ key, label: lbl, render: () => table("sec-" + key, t[key], opts) });
-    return [head("Security", "Last 24 hours"), staleNote(s), section("Security events", s && s.generated, segmented("security", [
+    return [head("Security", "Last 24 hours"), staleNote(s), el("div", { class: "stack" },
+      section("On SSH now", s && s.generated, table("sec-ssh-now", t.ssh_now, { pick: 0, empty: "Nobody is connected over SSH right now." })),
+      section("Security events", s && s.generated, segmented("security", [
       it("banned", "Banned now", { empty: "Nobody is banned right now." }), it("f2b", "fail2ban", { pick: 2, state: 1 }),
       it("failed", "Failed logins", { pick: 2 }), it("logins", "Logins"), it("sudo", "sudo"), it("sudo_failed", "sudo refused"),
-      it("firewall", "Firewall"), it("accounts", "Accounts"), it("audit", "Audit", { state: 0, pick: 0 })]))];
+      it("firewall", "Firewall"), it("accounts", "Accounts"), it("audit", "Audit", { state: 0, pick: 0 })])))];
   },
 
   async logs() {
@@ -900,17 +994,20 @@ const pages = {
   },
 
   async system() {
-    const [m, top] = await Promise.all([load("maintenance"), load("top")]);
+    const [m, top, sy] = await Promise.all([load("maintenance"), load("top"), load("system")]);
+    const disks = sy && sy.disks ? { columns: ["MOUNT", "SIZE", "USED", "SPACE", "INODES"],
+      rows: sy.disks.map((x) => [x.mount, human(x.size), human(x.used), x.pct + "%", x.inodes_pct === null || x.inodes_pct === undefined ? "-" : x.inodes_pct + "%"]) } : null;
     const t = Object.assign({}, tablesOf(m), { top: top && top.table });
     const f = (m && m.facts) || {};
     const it = (key, lbl, opts) => ({ key, label: lbl, render: () => table("sys-" + key, t[key], opts) });
     return [head("System", f.os || ""), staleNote(m),
-      el("div", { class: "pills" },
-        el("span", { class: "pill" + (Number(f.updates_security) > 0 ? " warn" : "") }, "Security updates ", el("b", { text: f.updates_security ?? "-" })),
-        el("span", { class: "pill" }, "All updates ", el("b", { text: f.updates_total ?? "-" })),
-        el("span", { class: "pill" }, "Automatic updates ", el("b", { text: f.auto_updates ?? "-" })),
-        el("span", { class: "pill" + (Number(f.failed_units) > 0 ? " warn" : "") }, "Failed services ", el("b", { text: f.failed_units ?? "-" }))),
+      tiles([
+        ["Security updates", f.updates_security, "อัปเดตความปลอดภัยที่ยังไม่ได้ติดตั้ง", Number(f.updates_security) > 0 ? "warn" : ""],
+        ["All updates", f.updates_total, "อัปเดตทั้งหมดที่รอติดตั้ง"],
+        ["Automatic updates", f.auto_updates, "ติดตั้งอัปเดตความปลอดภัยให้เองทุกวัน", f.auto_updates === "on" ? "" : "warn"],
+        ["Failed services", f.failed_units, "service ที่หยุดทำงานผิดปกติ ควรเป็น 0", Number(f.failed_units) > 0 ? "bad" : ""]]),
       el("div", { class: "stack" },
+        section("Disks", sy && sy.generated, table("sys-disks", disks, { pick: -1 })),
         section("Processes", top && top.generated, table("sys-top", t.top, { pick: -1 })),
         section("Maintenance", m && m.generated, segmented("system", [
           it("updates", "Updates"), it("failed", "Failed services"), it("backups", "Backups", { state: 2 }),
@@ -919,12 +1016,49 @@ const pages = {
 
   async sessions() {
     let s; try { s = await api("/api/sessions"); } catch { s = null; }
-    const act = s ? { columns: ["USER", "FROM", "VIA", "SINCE", "LAST SEEN", "BROWSER"], rows: s.active.map((x) => [x.user, x.ip, x.via, clock(x.created), ago(x.seen), browser(x.agent || "")]) } : null;
-    const names = { login: "signed in", logout: "signed out", login_failed: "wrong password", blocked: "blocked: too many tries", expired: "session expired" };
+    const act = s ? { columns: ["USER", "FROM", "VIA", "SINCE", "LAST SEEN", "BROWSER", "REMEMBERED"],
+      rows: s.active.map((x) => [x.user, x.ip, x.via, clock(x.created), ago(x.seen), browser(x.agent || ""), x.remember ? "30 days" : "no"]) } : null;
+    const names = { login: "signed in", logout: "signed out", login_failed: "wrong password", blocked: "blocked: too many tries", expired: "session expired",
+      password_changed: "password changed", password_wrong: "wrong current password", ended_session: "ended a session" };
     const hist = s ? { columns: ["TIME", "EVENT", "USER", "FROM", "VIA"], rows: s.history.map((x) => [clock(x.time), names[x.event] || x.event, x.user, x.ip, x.via]) } : null;
-    return [head("Sign-ins", "Accounts are managed in the server-manager menu."), el("div", { class: "stack" },
+    return [head("Sign-ins", "Add or remove accounts in the server-manager menu."), el("div", { class: "stack" },
       section("Signed in now", s && s.now, table("sess", act, { pick: 0 })),
       section("Sign-in history", s && s.now, table("hist", hist, { pick: 1, state: 1 })))];
+  },
+
+  async more() {
+    return [head("More"), el("nav", { class: "more-list card", "aria-label": "More pages" }, MORE.map(([key, name]) =>
+      el("a", { href: "#" + key }, el("span", { class: "more-name", text: name }), th(TH_PAGE[key]))))];
+  },
+
+  async account() {
+    let a; try { a = await api("/api/account"); } catch { a = null; }
+    const msg = el("p", { id: "pw-msg", class: "form-msg", role: "status" });
+    const end = async (body) => { try { await api("/api/sessions/end", { method: "POST", body: JSON.stringify(body) }); } catch { /* shown by the next render */ } render(false); };
+    const devices = a ? el("ul", { class: "list" }, a.sessions.map((x) => el("li", { class: "cell nodot device" },
+      el("div", { class: "cell-main", text: browser(x.agent || "") + (x.current ? " (this device)" : "") }),
+      el("div", { class: "cell-sub", text: `From ${x.ip} via ${x.via}, since ${clock(x.created)}, last seen ${ago(x.seen)}${x.remember ? ", remembered for 30 days" : ""}` }),
+      x.current ? "" : el("button", { class: "button", type: "button", text: "Sign out", onclick: () => end({ id: x.id }) })))) : el("p", { class: "empty", text: "Could not load your sessions." });
+    const field = (id, text, auto) => el("div", { class: "field" }, el("label", { for: id, text }), el("input", { id, type: "password", autocomplete: auto, required: true }));
+    const form = el("form", { id: "pw-form", class: "form" },
+      field("cur", "Current password", "current-password"), field("new", "New password", "new-password"), field("new2", "New password again", "new-password"),
+      msg, el("button", { class: "primary", type: "submit", text: "Change password" }));
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const cur = $("#cur").value, nw = $("#new").value;
+      msg.className = "form-msg bad";
+      if (nw.length < 12) { msg.textContent = "The new password needs at least 12 characters."; return; }
+      if (nw !== $("#new2").value) { msg.textContent = "The two new passwords are not the same."; return; }
+      try {
+        const r = await api("/api/password", { method: "POST", body: JSON.stringify({ current: cur, new: nw }) });
+        form.reset(); msg.className = "form-msg ok";
+        msg.textContent = r.ended ? `Password changed. ${r.ended} other device${r.ended > 1 ? "s were" : " was"} signed out.` : "Password changed.";
+      } catch (e) { if (e.message !== "signed out") msg.textContent = e.message; }
+    });
+    const others = a ? a.sessions.filter((x) => !x.current).length : 0;
+    return [head("Account", a ? "Signed in as " + a.user : ""), el("div", { class: "grid-auto" },
+      section("Your devices", undefined, devices, others > 1 ? el("div", { class: "more" }, el("button", { class: "button", type: "button", text: "Sign out everywhere else", onclick: () => end({ others: true }) })) : ""),
+      section("Change password", undefined, form))];
   },
 };
 
@@ -957,12 +1091,19 @@ async function render(first) {
     $("#fresh").replaceWith(Object.assign(fresh(s.generated), { id: "fresh" }));
   }
 }
+// Pages with a form or no live data are not redrawn every 5 seconds (it would clear what is typed)
+const NO_POLL = new Set(["more", "account"]);
+function markNav() {
+  // On phones the pages behind "More" light up the More tab
+  const cur = phone.matches && MORE.some(([k]) => k === state.page) ? "more" : state.page;
+  for (const a of document.querySelectorAll(".nav a")) {
+    if (a.dataset.page === cur) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+}
 function go() {
   const p = (location.hash || "#overview").slice(1);
   state.page = pages[p] ? p : "overview";
-  for (const a of document.querySelectorAll(".nav a")) {
-    if (a.dataset.page === state.page) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
-  }
+  markNav();
   render(true);
   $("#main").focus({ preventScroll: true });
   schedule();
@@ -970,7 +1111,7 @@ function go() {
 function schedule() {
   clearInterval(state.timer);
   // Every page refreshes every 5 seconds, but not while the tab is hidden
-  state.timer = setInterval(() => { if (!document.hidden && !$("#app").hidden) render(false); }, 5000);
+  state.timer = setInterval(() => { if (!document.hidden && !$("#app").hidden && !NO_POLL.has(state.page)) render(false); }, 5000);
 }
 
 function showLogin(msg) {
@@ -992,7 +1133,7 @@ $("#login-form").addEventListener("submit", async (ev) => {
   b.disabled = true; b.textContent = "Signing in";
   try {
     const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: $("#u").value.trim(), password: $("#p").value }) });
+      body: JSON.stringify({ username: $("#u").value.trim(), password: $("#p").value, remember: $("#remember").checked }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { $("#login-error").textContent = j.error || "Sign-in failed."; $("#p").select(); return; }
     $("#p").value = ""; state.user = j.user; showApp();
@@ -1004,8 +1145,8 @@ $("#logout").addEventListener("click", async () => {
   state.data = {}; showLogin("Signed out.");
 });
 window.addEventListener("hashchange", go);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("#app").hidden) render(false); });
-phone.addEventListener("change", () => { if (!$("#app").hidden) render(false); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("#app").hidden && !NO_POLL.has(state.page)) render(false); });
+phone.addEventListener("change", () => { markNav(); if (!$("#app").hidden && !NO_POLL.has(state.page)) render(false); });
 
 (async () => {
   try { const me = await api("/api/me"); state.user = me.user; showApp(); }

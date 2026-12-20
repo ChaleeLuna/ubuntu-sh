@@ -123,6 +123,58 @@ await go("overview"); await shot("desk-dark");
 await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 await go("overview"); await shot("phone-dark");
 
+// --- dashboard 2 -----------------------------------------------------------------
+await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+await go("overview");
+const tabs = await ev(`[...document.querySelectorAll('.nav a')].filter(a => a.getClientRects().length > 0).map(a => a.dataset.page)`);
+check("four tabs", JSON.stringify(tabs) === JSON.stringify(["overview", "containers", "security", "more"]), JSON.stringify(tabs));
+await go("more"); await shot("phone-more");
+const moreLinks = await ev(`[...document.querySelectorAll('.more-list a')].map(a => !!(a.querySelector('.th[lang=th]') && a.querySelector('.th').textContent.trim()))`);
+check("more page", moreLinks && moreLinks.length === 5 && moreLinks.every(Boolean), JSON.stringify(moreLinks));
+const allPages = [...pages, "more", "account"];
+const noThai = [];
+for (const p of allPages) {
+  await go(p);
+  const m = await ev(`[...document.querySelectorAll('#main h1, #main .card-head h2')].filter(h => { const n = h.parentElement.querySelector('.th[lang=th]'); return !n || !n.textContent.trim(); }).map(h => h.textContent)`);
+  if (m.length) noThai.push(p + ": " + m.join(", "));
+}
+check("thai lines", noThai.length === 0, noThai.join(" | "));
+await send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
+await go("overview");
+const tiles = await ev(`(() => { const t = [...document.querySelectorAll('.tile')]; const rows = {}; for (const x of t) (rows[x.offsetTop] ||= []).push(x.offsetHeight);
+  return { n: t.length, even: Object.values(rows).every(h => Math.max(...h) - Math.min(...h) <= 1) }; })()`);
+let pills = 0;
+for (const p of allPages) { await go(p); pills += await ev(`document.querySelectorAll('.pill, .pills').length`); }
+check("tiles", tiles.n >= 10 && tiles.even && pills === 0, JSON.stringify({ ...tiles, pills }));
+await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+const wide = [];
+for (const p of allPages) { await go(p); if (await ev(`document.documentElement.scrollWidth > document.documentElement.clientWidth`)) wide.push(p); }
+check("no sideways scroll", wide.length === 0, wide.join(","));
+await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await go("overview"); await shot("desk-1440");
+const fit = await ev(`({ w: document.querySelector('.main').getBoundingClientRect().width, f: getComputedStyle(document.documentElement).fontSize, nav: document.querySelector('.nav').getBoundingClientRect().right })`);
+// At 1440 the main column fills what the sidebar leaves; at 1920 it is not held to the old 1240 px
+await send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+await go("overview"); await shot("desk-1920");
+const w1920 = await ev(`document.querySelector('.main').getBoundingClientRect().width`);
+check("desktop fit", fit.f === "14px" && fit.w >= 1440 - fit.nav - 2 && w1920 > 1240, JSON.stringify({ ...fit, w1920 }));
+// Account page: change the password and back; a short one is refused
+const pw = async (cur, nw) => { await ev(`(() => { document.querySelector('#cur').value = ${JSON.stringify(cur)}; document.querySelector('#new').value = ${JSON.stringify(nw)};
+  document.querySelector('#new2').value = ${JSON.stringify(nw)}; document.querySelector('#pw-form').requestSubmit(); return 1; })()`); await sleep(2500); return ev(`document.querySelector('#pw-msg').textContent`); };
+await go("account"); await shot("desk-account");
+const m1 = await pw("Correct-horse-battery-9", "Temporary-pass-word-7");
+const m2 = await pw("Temporary-pass-word-7", "Correct-horse-battery-9");
+const m3 = await pw("Correct-horse-battery-9", "short");
+check("account", /Password changed/.test(m1) && /Password changed/.test(m2) && /at least 12/.test(m3), [m1, m2, m3].join(" | "));
+// Remember me: the cookie lives 30 days
+await send("Network.clearBrowserCookies");
+await send("Page.navigate", { url: URL }); await sleep(1500);
+await ev(`document.querySelector('#u').value='admin'; document.querySelector('#p').value='Correct-horse-battery-9'; document.querySelector('#remember').checked = true; document.querySelector('#login-form').requestSubmit(); 1`);
+await sleep(2500);
+const rc = (await send("Network.getCookies", { urls: [URL] })).result.cookies.find((x) => x.name === "sm_session");
+check("remember me", !!rc && rc.expires - Date.now() / 1000 >= 29 * 86400, rc ? String(Math.round((rc.expires - Date.now() / 1000) / 86400)) + " days" : "no cookie");
+
 check("no CSP or JS errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 chrome.kill();
 process.exit(failed ? 1 : 0);
