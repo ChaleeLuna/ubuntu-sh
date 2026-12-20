@@ -163,9 +163,15 @@ events_scan() { # from the timer: journal lines since the saved cursor
       if [[ $c == 0 ]]; then event_on cron_end && alert_send "JOB FINISHED: $j"
       else event_on cron_fail && alert_send "JOB FAILED: $j (exit code $c)"; fi
     done
+  # sudo: one message per user and minute, with the first 5 commands
   if event_on sudo; then
-    awk -F'\t' '$1 == "sudo" && $2 ~ /COMMAND=/ { u = $2; sub(/^ +/, "", u); sub(/ .*/, "", u); c = $2; sub(/.*COMMAND=/, "", c); print u "\t" substr(c, 1, 200) }' <<<"$lines" | head -n 10 |
-      while IFS=$'\t' read -r u c; do alert_send "SUDO: $u ran $c"; done
+    awk -F'\t' '$1 == "sudo" && $2 ~ /COMMAND=/ { u = $2; sub(/^ +/, "", u); sub(/ .*/, "", u); c = $2; sub(/.*COMMAND=/, "", c)
+        if (!(u in n)) order[++k] = u
+        if (++n[u] <= 5) list[u] = list[u] (n[u] > 1 ? "; " : "") substr(c, 1, 200) }
+      END { for (i = 1; i <= k; i++) { u = order[i]; print u "\t" n[u] "\t" list[u] (n[u] > 5 ? "; and " n[u] - 5 " more" : "") } }' <<<"$lines" |
+      while IFS=$'\t' read -r u n c; do
+        if (( n == 1 )); then alert_send "SUDO: $u ran $c"; else alert_send "SUDO: $u ran $n commands: $c"; fi
+      done
   fi
   exec 6>&-
 }
