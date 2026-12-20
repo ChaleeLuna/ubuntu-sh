@@ -6,6 +6,12 @@
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex, nofollow">
 <title>Server dashboard</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#dcebff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161a33" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Server">
 <link rel="stylesheet" href="/app.css">
 <script src="/app.js" defer></script>
 </head>
@@ -30,15 +36,16 @@
     <div class="top-right"><span id="fresh" class="fresh" aria-live="off"></span><button id="logout" class="link-button" type="button">Sign out</button></div>
   </header>
   <nav class="nav" aria-label="Sections">
-    <a href="#overview" data-page="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h16M6 14l4-5 3 3 5-6"/></svg><span>Overview</span></a>
-    <a href="#containers" data-page="containers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v4H4zM4 13h16v4H4z"/></svg><span>Docker</span></a>
-    <a href="#security" data-page="security"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg><span>Security</span></a>
-    <a href="#more" data-page="more" class="phone-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span>More</span></a>
-    <a href="#logs" data-page="logs" class="desk-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6zM9 8h6M9 12h6M9 16h4"/></svg><span>Logs</span></a>
-    <a href="#network" data-page="network" class="desk-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16M7 7l10 10M17 7L7 17"/></svg><span>Network</span></a>
-    <a href="#system" data-page="system" class="desk-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span>System</span></a>
-    <a href="#sessions" data-page="sessions" class="desk-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c1-4 4-6 8-6s7 2 8 6"/></svg><span>Sign-ins</span></a>
-    <a href="#account" data-page="account" class="desk-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 15a4 4 0 110-8 4 4 0 010 8zM12 11h9M18 11v3M21 11v2"/></svg><span>Account</span></a>
+    <a href="#overview" data-page="overview"><span>Overview</span></a>
+    <a href="#containers" data-page="containers"><span>Docker</span></a>
+    <a href="#security" data-page="security"><span>Security</span></a>
+    <a href="#more" data-page="more" class="phone-only"><span>More</span></a>
+    <a href="#logs" data-page="logs" class="desk-only"><span>Logs</span></a>
+    <a href="#network" data-page="network" class="desk-only"><span>Network</span></a>
+    <a href="#system" data-page="system" class="desk-only"><span>System</span></a>
+    <a href="#config" data-page="config" class="desk-only"><span>Config</span></a>
+    <a href="#sessions" data-page="sessions" class="desk-only"><span>Sign-ins</span></a>
+    <a href="#account" data-page="account" class="desk-only"><span>Account</span></a>
   </nav>
   <main id="main" class="main" tabindex="-1"></main>
 </div>

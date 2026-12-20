@@ -1,6 +1,12 @@
 /* Server dashboard in the style of iOS 27: pastel background, transparent
    surfaces with clear 1px borders, large titles, a floating tab bar on phones.
    No blur and nothing loaded from outside (the security policy allows 'self' only). */
+/* Thai text uses the loopless Noto Sans Thai served by the dashboard itself (SIL Open Font License,
+   NotoSansThai-OFL.txt); Latin text keeps the system font */
+@font-face {
+  font-family: "Noto Sans Thai Local"; src: url(/font/NotoSansThai.woff2) format("woff2");
+  font-weight: 100 900; font-style: normal; font-display: swap; unicode-range: U+0E00-0E7F, U+200C-200D, U+25CC;
+}
 :root {
   --bg-1: #dcebff; --bg-2: #ebe3ff; --bg-3: #ffe8dc;
   --surface: rgba(255, 255, 255, .72);
@@ -16,7 +22,7 @@
   --ok-text: #1d7a51; --warn-text: #94600a; --bad-text: #b5413b;
   --shadow: 0 1px 2px rgba(40, 50, 100, .06), 0 8px 24px rgba(40, 50, 100, .06);
   --radius: 20px; --radius-s: 12px;
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", system-ui, "Noto Sans Thai", Roboto, sans-serif;
+  --font: "Noto Sans Thai Local", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", system-ui, "Noto Sans Thai", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
 }
@@ -57,9 +63,15 @@ h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
 
 /* --- surfaces --------------------------------------------------------------- */
 .card { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
-.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px 10px; }
+.card-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; padding: 14px 18px 10px; }
 .card-head h2 { font-size: 1.15rem; font-weight: 700; }
 .card-title, .page-title { min-width: 0; }
+/* In a narrow card the "updated" label moves below the title rather than squeezing it */
+.card-title { flex: 1 1 15em; }
+.card-head .fresh { margin: 2px 0 0 auto; }
+/* Icons: line drawings in the colour of the text around them */
+.ic { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.card-head > .ic { width: 34px; height: 34px; padding: 7px; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
 .th { margin: 2px 0 0; color: var(--text-2); font-size: .84rem; font-weight: 450; line-height: 1.5; }
 .page-title .th { font-size: .95rem; margin-top: 4px; max-width: 70ch; }
 .card-body { padding: 0 18px 16px; }
@@ -70,7 +82,8 @@ h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
 /* Tiles: one fact each, all the same size */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 12px; }
 .tile { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; min-width: 0; border-radius: var(--radius-s); }
-.tile-label { color: var(--text-2); font-size: .8rem; font-weight: 600; }
+.tile-label { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: .8rem; font-weight: 600; }
+.tile-label .ic { width: 15px; height: 15px; stroke-width: 2; }
 .tile-value { font-size: 1.3rem; font-weight: 750; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tile-hint { color: var(--text-2); font-size: .76rem; line-height: 1.4; margin-top: auto; }
 .tile.warn { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); } .tile.warn .tile-value { color: var(--warn-text); }
@@ -118,7 +131,8 @@ h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
 
 /* --- More and Account ------------------------------------------------------------ */
 .more-list { display: flex; flex-direction: column; padding: 4px 0; }
-.more-list a { display: block; padding: 14px 18px; border-top: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.more-list a { display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 12px; align-items: center; padding: 14px 18px; border-top: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.more-list a .ic { grid-row: span 2; width: 34px; height: 34px; padding: 7px; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
 .more-list a:first-child { border-top: 0; }
 .more-list a:hover { background: var(--fill); }
 .more-name { font-weight: 650; font-size: 1.05rem; }

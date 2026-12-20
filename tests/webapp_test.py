@@ -76,6 +76,24 @@ class AppTest(unittest.TestCase):
         self.addCleanup(app.stop)
         return app
 
+    def test_static_font_and_icons(self):
+        a = self.start()
+        files = {"NotoSansThai.woff2": b"wOF2", "icon.svg": b"<svg/>", "icon-192.png": b"\x89PNG", "manifest.webmanifest": b"{}", "index.html": b"<!doctype html>"}
+        for n, b in files.items():
+            with open(os.path.join(a.dir, "static", n), "wb") as f:
+                f.write(b)
+        for path, ctype, cache in [("/font/NotoSansThai.woff2", "font/woff2", "max-age=604800"), ("/icon.svg", "image/svg+xml", "max-age=604800"),
+                                   ("/icon-192.png", "image/png", "max-age=604800"), ("/manifest.webmanifest", "application/manifest+json", "max-age=86400"),
+                                   ("/", "text/html; charset=utf-8", "no-store")]:
+            c = http.client.HTTPConnection("127.0.0.1", a.port, timeout=30)
+            c.request("GET", path)
+            r = c.getresponse()
+            r.read()
+            self.assertEqual((r.status, r.getheader("Content-Type")), (200, ctype), path)
+            self.assertIn(cache, r.getheader("Cache-Control"), path)
+            self.assertEqual(len(r.headers.get_all("Cache-Control")), 1, path)
+        self.assertEqual(a.call("GET", "/font/other.woff2")[0], 404)
+
     def test_remember_cookie(self):
         a = self.start()
         _, _, sc = a.login(remember=True)

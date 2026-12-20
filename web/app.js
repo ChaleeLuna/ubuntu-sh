@@ -17,6 +17,59 @@ const el = (tag, props = {}, ...kids) => {
 };
 const svg = (tag, attrs = {}) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
 
+// --- icons -------------------------------------------------------------------
+// Line icons on a 24 px grid, drawn with one path each (stroke only, the colour comes from the text)
+const C9 = "M3 12a9 9 0 1018 0 9 9 0 10-18 0";   // circle, radius 9
+const ICON = {
+  overview: "M4 18h16M6 14l4-5 3 3 5-6",
+  containers: "M4 7h16v4H4zM4 13h16v4H4z",
+  security: "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  logs: "M6 4h12v16H6zM9 8h6M9 12h6M9 16h4",
+  network: C9 + "M3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18",
+  system: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2",
+  config: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
+  sessions: "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c1-4 4-6 8-6s7 2 8 6",
+  account: "M8 15a4 4 0 110-8 4 4 0 010 8zM12 11h9M18 11v3M21 11v2",
+  alert: "M12 4l9 16H3zM12 10v4M12 17h.01",
+  cube: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
+  terminal: "M4 5h16v14H4zM8 10l3 2-3 2M13 15h3",
+  plug: "M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4",
+  wall: "M3 5h18v14H3zM3 10h18M3 15h18M9 5v5M15 10v5M9 15v4",
+  disk: "M3 13l3-8h12l3 8v6H3zM3 13h18M17 16h.01",
+  cpu: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
+  wrench: "M15 4a5 5 0 015.5 6.5L11 20a2 2 0 01-3-3l9.5-9.5A5 5 0 0115 4z",
+  clock: C9 + "M12 7v5l3 2",
+  device: "M5 5h14v10H5zM3 19h18",
+  gauge: "M4 17a8 8 0 1116 0M12 17l4-6",
+  calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+  lock: "M6 11h12v9H6zM8 11V8a4 4 0 018 0v3",
+  link: "M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1",
+  database: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3v12c0 1.7-3.6 3-8 3s-8-1.3-8-3zM4 6c0 1.7 3.6 3 8 3s8-1.3 8-3M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+  power: "M12 3v8M7 6a8 8 0 1010 0",
+  activity: "M3 12h4l3-7 4 14 3-7h4",
+  down: "M12 4v15M6 13l6 6 6-6",
+  up: "M12 20V5M6 11l6-6 6 6",
+  restart: "M20 12a8 8 0 11-2.3-5.7M20 4v5h-5",
+  failed: C9 + "M9 9l6 6M15 9l-6 6",
+  archive: "M3 5h18v4H3zM5 9v10h14V9M10 13h4",
+  download: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  ping: "M13 3L5 14h6l-1 7 8-11h-6z",
+  globe: C9 + "M3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18",
+};
+const icon = (name) => { const n = svg("svg", { viewBox: "0 0 24 24", class: "ic", "aria-hidden": "true" }); n.append(svg("path", { d: ICON[name] || ICON.overview })); return n; };
+const CARD_ICON = {
+  "Problems right now": "alert", "Containers": "containers", "Websites": "globe", "All containers": "cube", "Container logs": "logs",
+  "On SSH now": "terminal", "Security events": "security", "Logs": "logs", "Ports in use": "plug", "Blocked by the firewall": "wall",
+  "Disks": "disk", "Processes": "cpu", "Maintenance": "wrench", "Signed in now": "sessions", "Sign-in history": "clock",
+  "Your devices": "device", "Change password": "account", "Internet speed": "gauge", "Scheduled jobs": "calendar", "Firewall": "wall",
+  "Access": "lock", "Website setup": "globe", "Docker": "cube", "Databases": "database", "Remote access": "link",
+};
+const TILE_ICON = {
+  "Uptime": "power", "Load": "activity", "Down": "down", "Up": "up", "Server time": "clock", "Reboot": "restart", "Failed services": "failed",
+  "Security updates": "security", "Newest backup": "archive", "Certificates": "lock", "All updates": "download", "Automatic updates": "restart", "Ping": "ping",
+};
+
 const state = { page: "overview", timer: null, tabs: {}, filters: {}, data: {}, user: "" };
 const phone = window.matchMedia("(max-width: 760px)");
 
@@ -45,7 +98,8 @@ const duration = (s) => {
   return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : m ? `${m} min` : `${s} s`;
 };
 const ago = (t) => t ? duration(Date.now() / 1000 - t) + " ago" : "never";
-const isStale = (d) => !d || d.missing || Date.now() / 1000 - d.generated > 180;
+const isStale = (d, limit = 180) => !d || d.missing || Date.now() / 1000 - d.generated > limit;
+const SLOW = 660;   // config, maintenance and speed are written every 5 minutes
 // Same form as the times the server writes: 2026-12-19 09:26:44, in the server's display time zone
 const clock = (t) => { try { return new Date(t * 1000).toLocaleString("sv-SE", { timeZone: (state.data.system && state.data.system.tz) || undefined }); } catch { return new Date(t * 1000).toLocaleString("sv-SE"); } };
 const browser = (ua) => {
@@ -71,7 +125,8 @@ const TH_PAGE = {
   containers: "Container ทั้งหมดใน Docker พร้อมสถานะ การใช้ทรัพยากร และ log ล่าสุดของแต่ละตัว",
   security: "เหตุการณ์ด้านความปลอดภัยใน 24 ชั่วโมงล่าสุด: ใครเข้าเครื่อง ใครถูกบล็อก และใครใช้ sudo",
   logs: "Log ของระบบใน 24 ชั่วโมงล่าสุด เรียงจากใหม่ไปเก่า ใช้หาสาเหตุเมื่อมีอะไรผิดปกติ",
-  network: "พอร์ตที่เปิดอยู่ เว็บไซต์ที่ให้บริการ และการเชื่อมต่อที่ไฟร์วอลล์บล็อกไว้",
+  network: "พอร์ตที่เปิดอยู่ เว็บไซต์ที่ให้บริการ การเชื่อมต่อที่ไฟร์วอลล์บล็อกไว้ และความเร็วอินเทอร์เน็ต",
+  config: "การตั้งค่าของเครื่องแบบดูอย่างเดียว: งานตั้งเวลา ไฟร์วอลล์ การเข้าถึง เว็บไซต์ Docker ฐานข้อมูล และการเข้าจากที่อื่น",
   system: "อัปเดต service ที่ล้ม backup ใบรับรอง SSL ดิสก์ และโปรเซสที่ใช้ทรัพยากรมาก",
   sessions: "ใครกำลังใช้ dashboard นี้อยู่ และประวัติการล็อกอินทั้งหมด",
   more: "หน้าอื่นๆ ของ dashboard",
@@ -95,24 +150,35 @@ const TH_CARD = {
   "Sign-in history": "ประวัติการล็อกอิน รหัสผิด และการถูกบล็อกของ dashboard นี้",
   "Your devices": "อุปกรณ์ที่ล็อกอินด้วยบัญชีนี้ ถ้าไม่รู้จักเครื่องไหน ให้กด Sign out แล้วเปลี่ยนรหัสผ่าน",
   "Change password": "รหัสผ่านใหม่ต้องยาวอย่างน้อย 12 ตัวอักษร เมื่อเปลี่ยนแล้ว อุปกรณ์อื่นจะถูกออกจากระบบ",
+  "Internet speed": "ความเร็วอินเทอร์เน็ตของเครื่อง วัดทุกวันตอนตี 4 และเก็บผลย้อนหลัง 90 วัน",
+  "Scheduled jobs": "งานที่ตั้งเวลาไว้: งานของ server-manager, cron อื่นๆ และ systemd timer พร้อมเวลารันครั้งล่าสุดและครั้งถัดไป",
+  "Firewall": "กฎของไฟร์วอลล์ (ufw) ว่าพอร์ตไหนเปิดให้ใครเข้าได้ ถ้าไฟร์วอลล์ปิด ทุกพอร์ตที่เปิดอยู่จะเข้าถึงได้หมด",
+  "Access": "ใครเข้าเครื่องได้และด้วยวิธีไหน: การตั้งค่า SSH, jail ของ fail2ban และบัญชีผู้ใช้บนเครื่อง",
+  "Website setup": "เว็บไซต์ที่ตั้งไว้ใน nginx: ส่งต่อไปที่ไหน และใช้ SSL หรือไม่",
+  "Docker": "image, volume และ network ของ Docker พร้อมขนาดที่ใช้บนดิสก์",
+  "Databases": "ฐานข้อมูล PostgreSQL บนเครื่องนี้ ขนาด และเจ้าของ",
+  "Remote access": "ช่องทางเข้าเครื่องจากที่อื่น: เครื่องในเครือข่าย Tailscale และโดเมนที่ผ่าน Cloudflare Tunnel",
 };
 const th = (text) => text ? el("p", { class: "th", lang: "th", text }) : "";
 
 // --- components ------------------------------------------------------------
 // "updated 4 s ago" for one section; red when the collector stopped
-function fresh(generated) {
+function fresh(generated, limit = 180) {
   const t = generated ? Date.now() / 1000 - generated : null;
-  return el("span", { class: "fresh" + (t === null || t > 180 ? " old" : ""), text: t === null ? "not collected yet" : t < 2 ? "just now" : "updated " + ago(generated) });
+  return el("span", { class: "fresh" + (t === null || t > limit ? " old" : ""), text: t === null ? "not collected yet" : t < 2 ? "just now" : "updated " + ago(generated) });
 }
+// generated is a time, or [time, limit] for data written less often
 function section(title, generated, ...children) {
+  const key = title.split(",")[0];
+  const [t, limit] = Array.isArray(generated) ? generated : [generated, 180];
   return el("section", { class: "card" },
-    el("div", { class: "card-head" }, el("div", { class: "card-title" }, el("h2", { text: title }), th(TH_CARD[title.split(",")[0]])),
-      generated !== undefined ? fresh(generated) : ""),
+    el("div", { class: "card-head" }, icon(CARD_ICON[key]), el("div", { class: "card-title" }, el("h2", { text: title }), th(TH_CARD[key])),
+      generated !== undefined ? fresh(t, limit) : ""),
     el("div", { class: "card-body" }, ...children));
 }
-function staleNote(d) {
+function staleNote(d, limit = 180) {
   if (!d || d.missing) return el("p", { class: "stale-note", text: "No data yet. The collector writes the first values within a minute; if this stays, check the dashboard in the server-manager menu." });
-  if (isStale(d)) return el("p", { class: "stale-note", text: `These values are from ${ago(d.generated)}: the collector on the server is not running.` });
+  if (isStale(d, limit)) return el("p", { class: "stale-note", text: `These values are from ${ago(d.generated)}: the collector on the server is not running.` });
   return "";
 }
 // Ring widget: the arc length is set through the style object (the security policy forbids style attributes)
@@ -134,7 +200,7 @@ function ring(kind, pct, value, detail) {
 function tiles(list) {
   return el("div", { class: "tiles" }, list.filter(Boolean).map(([name, value, hint, level]) =>
     el("div", { class: "card tile" + (level ? " " + level : "") },
-      el("span", { class: "tile-label", text: name }), el("b", { class: "tile-value", text: value ?? "-" }), hint ? el("span", { class: "tile-hint", lang: "th", text: hint }) : "")));
+      el("span", { class: "tile-label" }, icon(TILE_ICON[name]), name), el("b", { class: "tile-value", text: value ?? "-" }), hint ? el("span", { class: "tile-hint", lang: "th", text: hint }) : "")));
 }
 // Several tables under one heading, switched with a segmented control
 function segmented(id, items) {
@@ -212,8 +278,15 @@ function statusList(rows, empty) {
 const head = (title, sub) => el("div", { class: "page-head" }, el("div", { class: "page-title" }, el("h1", { text: title }), th(TH_PAGE[state.page])),
   sub ? el("span", { class: "page-sub", text: sub }) : "");
 const LOAD_TH = { normal: "ภาระงานปกติ", busy: "เครื่องเริ่มยุ่ง", overloaded: "งานล้นเครื่อง ควรตรวจโปรเซส" };
-const MORE = [["logs", "Logs"], ["network", "Network"], ["system", "System"], ["sessions", "Sign-ins"], ["account", "Account"]];
+const MORE = [["logs", "Logs"], ["network", "Network"], ["system", "System"], ["config", "Config"], ["sessions", "Sign-ins"], ["account", "Account"]];
 const tablesOf = (d) => (d && d.tables) || {};
+const mbit = (b) => (Math.round(b / 1e5) / 10).toFixed(1) + " Mbit/s";
+function speedTiles(l) {
+  if (!l) return tiles([["Down", "-", "ยังไม่เคยวัด จะวัดครั้งแรกตอนตี 4"], ["Up", "-", "ความเร็วอัปโหลด"], ["Ping", "-", "เวลาตอบกลับของเซิร์ฟเวอร์ทดสอบ"]]);
+  if (!l.ok) return tiles([["Down", "Failed", "การวัดครั้งล่าสุดล้มเหลว ดูสาเหตุในตารางด้านล่าง", "bad"], ["Up", "-", "ความเร็วอัปโหลด"], ["Ping", "-", "เวลาตอบกลับของเซิร์ฟเวอร์ทดสอบ"]]);
+  return tiles([["Down", mbit(l.down), `ดาวน์โหลด วัดเมื่อ ${clock(l.time)}`], ["Up", mbit(l.up), "ความเร็วอัปโหลด"],
+    ["Ping", Math.round(l.ping) + " ms", "เวลาตอบกลับ ยิ่งน้อยยิ่งดี", l.ping > 150 ? "warn" : ""]]);
+}
 
 const pages = {
   async overview() {
@@ -287,11 +360,40 @@ const pages = {
   },
 
   async network() {
-    const [p, w, s] = await Promise.all([load("ports"), load("websites"), load("security")]);
+    const [p, w, s, sp] = await Promise.all([load("ports"), load("websites"), load("security"), load("speedtest")]);
     return [head("Network"), staleNote(p), el("div", { class: "stack" },
       section("Ports in use", p && p.generated, table("ports", p && p.table, { pick: 3 })),
       section("Websites", w && w.generated, table("websites", w && w.table, { state: 1, pick: -1 })),
+      section("Internet speed", [sp && sp.generated, SLOW], speedTiles(sp && sp.latest),
+        table("speed", sp && sp.table, { state: 5, pick: -1, empty: "No speed test yet. The first one runs at 04:00, or now from the server-manager menu." })),
       section("Blocked by the firewall", s && s.generated, table("net-fw", tablesOf(s).firewall, { pick: 1, empty: "Nothing was blocked, or firewall logging is off." })))];
+  },
+
+  async config() {
+    const c = await load("config"); const t = tablesOf(c); const g = [c && c.generated, SLOW];
+    const ufw = c && c.facts ? c.facts.ufw : "";
+    const it = (key, lbl, opts) => ({ key, label: lbl, render: () => table("cfg-" + key, t[key], opts) });
+    return [head("Config", "Read only. Change these in the server-manager menu."), staleNote(c, SLOW), el("div", { class: "stack" },
+      section("Scheduled jobs", g, segmented("cfg-jobs", [
+        it("jobs", "server-manager jobs", { state: 5, pick: 3, empty: "No server-manager jobs. Add them under Cron jobs in the menu." }),
+        it("cron_other", "Other cron", { pick: 0, mono: [1, 3], empty: "No other cron entries." }),
+        it("timers", "Timers", { pick: -1, empty: "No systemd timers." })])),
+      section(ufw ? `Firewall, ${ufw}` : "Firewall", g, table("cfg-ufw", t.ufw, { pick: 2, mono: [1, 3],
+        empty: ufw === "active" ? "The firewall is on but has no rules." : "The firewall (ufw) is off: every open port can be reached." })),
+      section("Access", g, segmented("cfg-access", [
+        it("ssh", "SSH", { pick: -1, mono: [1], empty: "SSH settings could not be read." }),
+        it("jails", "fail2ban", { pick: -1, empty: "fail2ban is not installed." }),
+        it("users", "Users", { pick: -1 })])),
+      el("div", { class: "grid-auto" },
+        section("Website setup", g, table("cfg-sites", t.sites, { pick: 1, empty: "No websites. Add them under Websites in the menu." })),
+        section("Databases", g, table("cfg-db", t.databases, { pick: -1, empty: "No PostgreSQL databases." }))),
+      section("Docker", g, segmented("cfg-docker", [
+        it("images", "Images", { pick: 0, empty: "No images, or Docker is not installed." }),
+        it("volumes", "Volumes", { pick: -1, empty: "No volumes." }),
+        it("networks", "Networks", { pick: 2, empty: "No networks, or Docker is not installed." })])),
+      section("Remote access", g, segmented("cfg-remote", [
+        it("tailscale", "Tailscale", { pick: -1, empty: "Tailscale is not set up." }),
+        it("tunnel", "Cloudflare Tunnel", { pick: -1, empty: "No Cloudflare Tunnel routes." })])))];
   },
 
   async system() {
@@ -301,7 +403,7 @@ const pages = {
     const t = Object.assign({}, tablesOf(m), { top: top && top.table });
     const f = (m && m.facts) || {};
     const it = (key, lbl, opts) => ({ key, label: lbl, render: () => table("sys-" + key, t[key], opts) });
-    return [head("System", f.os || ""), staleNote(m),
+    return [head("System", f.os || ""), staleNote(m, SLOW),
       tiles([
         ["Security updates", f.updates_security, "อัปเดตความปลอดภัยที่ยังไม่ได้ติดตั้ง", Number(f.updates_security) > 0 ? "warn" : ""],
         ["All updates", f.updates_total, "อัปเดตทั้งหมดที่รอติดตั้ง"],
@@ -310,7 +412,7 @@ const pages = {
       el("div", { class: "stack" },
         section("Disks", sy && sy.generated, table("sys-disks", disks, { pick: -1 })),
         section("Processes", top && top.generated, table("sys-top", t.top, { pick: -1 })),
-        section("Maintenance", m && m.generated, segmented("system", [
+        section("Maintenance", [m && m.generated, SLOW], segmented("system", [
           it("updates", "Updates"), it("failed", "Failed services"), it("backups", "Backups", { state: 2 }),
           it("certificates", "Certificates"), it("boots", "Reboots"), it("packages", "Installed", { pick: 1 })])))];
   },
@@ -329,7 +431,7 @@ const pages = {
 
   async more() {
     return [head("More"), el("nav", { class: "more-list card", "aria-label": "More pages" }, MORE.map(([key, name]) =>
-      el("a", { href: "#" + key }, el("span", { class: "more-name", text: name }), th(TH_PAGE[key]))))];
+      el("a", { href: "#" + key }, icon(key), el("span", { class: "more-name", text: name }), th(TH_PAGE[key]))))];
   },
 
   async account() {
@@ -394,6 +496,7 @@ async function render(first) {
 }
 // Pages with a form or no live data are not redrawn every 5 seconds (it would clear what is typed)
 const NO_POLL = new Set(["more", "account"]);
+for (const a of document.querySelectorAll(".nav a")) a.prepend(icon(a.dataset.page));
 function markNav() {
   // On phones the pages behind "More" light up the More tab
   const cur = phone.matches && MORE.some(([k]) => k === state.page) ? "more" : state.page;

@@ -131,7 +131,7 @@ const tabs = await ev(`[...document.querySelectorAll('.nav a')].filter(a => a.ge
 check("four tabs", JSON.stringify(tabs) === JSON.stringify(["overview", "containers", "security", "more"]), JSON.stringify(tabs));
 await go("more"); await shot("phone-more");
 const moreLinks = await ev(`[...document.querySelectorAll('.more-list a')].map(a => !!(a.querySelector('.th[lang=th]') && a.querySelector('.th').textContent.trim()))`);
-check("more page", moreLinks && moreLinks.length === 5 && moreLinks.every(Boolean), JSON.stringify(moreLinks));
+check("more page", moreLinks && moreLinks.length === 6 && moreLinks.every(Boolean), JSON.stringify(moreLinks));
 const allPages = [...pages, "more", "account"];
 const noThai = [];
 for (const p of allPages) {
@@ -174,6 +174,41 @@ await ev(`document.querySelector('#u').value='admin'; document.querySelector('#p
 await sleep(2500);
 const rc = (await send("Network.getCookies", { urls: [URL] })).result.cookies.find((x) => x.name === "sm_session");
 check("remember me", !!rc && rc.expires - Date.now() / 1000 >= 29 * 86400, rc ? String(Math.round((rc.expires - Date.now() / 1000) / 86400)) + " days" : "no cookie");
+
+// --- events and config ----------------------------------------------------------------
+await send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
+await go("config"); await sleep(8000); await shot("desk-config");
+const cfg = await ev(`(() => { const c = [...document.querySelectorAll('#main .card')]; return { page: location.hash, n: c.length,
+  thai: c.every(x => { const t = x.querySelector('.card-head .th[lang=th]'); return t && t.textContent.trim(); }), missing: /Not collected/.test(document.querySelector('#main').textContent) }; })()`);
+check("config page", cfg.page === "#config" && cfg.n >= 7 && cfg.thai && !cfg.missing, JSON.stringify(cfg));
+await go("network"); await shot("desk-network");
+const speed = await ev(`(() => { const h = [...document.querySelectorAll('.card-head h2')].find(x => x.textContent === 'Internet speed'); const c = h && h.closest('.card'); return c ? c.querySelectorAll('.tile').length : -1; })()`);
+check("speed card", speed === 3, String(speed));
+await ev(`[...document.querySelectorAll('.card-head h2')].find(x => x.textContent === 'Internet speed')?.closest('.card').scrollIntoView(); 1`); await sleep(300); await shot("desk-speed");
+const noIcon = [];
+for (const p of ["overview", "containers", "security", "logs", "network", "system", "sessions", "config", "account"]) {
+  await go(p);
+  const m = await ev(`[...document.querySelectorAll('.nav a, .card-head, .tile')].filter(x => !x.querySelector('svg')).map(x => x.textContent.trim().slice(0, 30))`);
+  if (m.length) noIcon.push(p + ": " + m.join(", "));
+}
+await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+await go("more"); await shot("phone-more-icons");
+const moreNo = await ev(`[...document.querySelectorAll('.more-list a')].filter(x => !x.querySelector('svg')).length`);
+if (moreNo) noIcon.push(`more: ${moreNo} links`);
+check("icons", noIcon.length === 0, noIcon.join(" | "));
+await go("config"); await shot("phone-config");
+await go("network"); await shot("phone-network");
+const font = await ev(`(async () => { await document.fonts.ready; await document.fonts.load('16px "Noto Sans Thai Local"', 'ทดสอบ');
+  const r = await fetch('/font/NotoSansThai.woff2'); return { check: document.fonts.check('16px "Noto Sans Thai Local"', 'ทดสอบ'), status: r.status, type: r.headers.get('content-type'),
+  used: getComputedStyle(document.body).fontFamily.startsWith('"Noto Sans Thai Local"') }; })()`);
+check("font loaded", font.check && font.status === 200 && font.type === "font/woff2" && font.used, JSON.stringify(font));
+const icon = await ev(`(async () => { const out = {}; for (const [rel, type] of [["icon", "image/svg+xml"], ["apple-touch-icon", "image/png"], ["manifest", "application/manifest+json"]]) {
+    const l = document.querySelector('link[rel="' + rel + '"]'); if (!l) { out[rel] = "missing"; continue; }
+    const r = await fetch(l.href); out[rel] = r.status === 200 && (r.headers.get('content-type') || '').startsWith(type) ? "ok" : r.status + " " + r.headers.get('content-type');
+    if (rel === "manifest" && r.status === 200) { const m = await r.json(); out.standalone = m.display === "standalone";
+      out.icons = (await Promise.all((m.icons || []).map(async (i) => (await fetch(new URL(i.src, l.href))).status))).join(","); } }
+  return out; })()`);
+check("app icon", icon.icon === "ok" && icon["apple-touch-icon"] === "ok" && icon.manifest === "ok" && icon.standalone && /^200(,200)+$/.test(icon.icons || ""), JSON.stringify(icon));
 
 check("no CSP or JS errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 chrome.kill();

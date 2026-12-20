@@ -30,9 +30,17 @@ MAX_AGE = int(os.environ.get("SMWEB_MAXAGE", "43200"))  # and after 12 hours at 
 REMEMBER = int(os.environ.get("SMWEB_REMEMBER", "2592000"))  # "Remember me": 30 days, no idle limit
 MIN_PASSWORD = 12
 COOKIE = "sm_session"
-STATIC_FILES = {"/": ("index.html", "text/html; charset=utf-8"),
-                "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-                "/app.css": ("app.css", "text/css; charset=utf-8")}
+# path -> (file, type, cache). The page itself is never cached; the font and icons change only with an update
+WEEK, DAY = "public, max-age=604800", "public, max-age=86400"
+STATIC_FILES = {"/": ("index.html", "text/html; charset=utf-8", "no-store"),
+                "/app.js": ("app.js", "text/javascript; charset=utf-8", "no-store"),
+                "/app.css": ("app.css", "text/css; charset=utf-8", "no-store"),
+                "/font/NotoSansThai.woff2": ("NotoSansThai.woff2", "font/woff2", WEEK),
+                "/icon.svg": ("icon.svg", "image/svg+xml", WEEK),
+                "/icon-192.png": ("icon-192.png", "image/png", WEEK),
+                "/icon-512.png": ("icon-512.png", "image/png", WEEK),
+                "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png", WEEK),
+                "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json", DAY)}
 NAME_RE = re.compile(r"^[a-z_]{1,32}$")
 
 lock = threading.Lock()
@@ -173,23 +181,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def is_https(self):
         return self.headers.get("X-Forwarded-Proto", "") == "https"
 
-    def security_headers(self):
+    def security_headers(self, cache="no-store"):
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
                          "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         if self.is_https():
             self.send_header("Strict-Transport-Security", "max-age=31536000")
 
-    def reply(self, code, body, ctype="application/json", extra=None):
+    def reply(self, code, body, ctype="application/json", extra=None, cache="no-store"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        self.security_headers()
+        self.security_headers(cache)
         for k, v in (extra or []):
             self.send_header(k, v)
         self.end_headers()
@@ -243,10 +251,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlsplit(self.path).path
         if path in STATIC_FILES:
-            name, ctype = STATIC_FILES[path]
+            name, ctype, cache = STATIC_FILES[path]
             try:
                 with open(os.path.join(STATIC, name), "rb") as f:
-                    return self.reply(200, f.read(), ctype)
+                    return self.reply(200, f.read(), ctype, cache=cache)
             except OSError:
                 return self.reply(404, {"error": "missing file"})
         if not path.startswith("/api/"):
