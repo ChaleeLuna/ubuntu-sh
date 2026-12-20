@@ -159,10 +159,12 @@ backup_run() { # docker | web | system | db NAME | all (everything, as before ve
   fi
   trap - EXIT INT TERM; trap ':' INT; exec 9>&-
   if (( ${#BK_ERRORS[@]} )); then
-    log "Backup $ts FAILED: $failed"; backup_notify down "Backup failed: $failed" "$push"; alert_send "BACKUP FAILED"$'\n'"- $(scope_title "$scope"): $failed" || warn "No alert was sent. Set up a channel in Alerts & Notifications."
+    log "Backup $ts FAILED: $failed"; backup_notify down "Backup failed: $failed" "$push"
+    if event_on backup_fail; then alert_send "BACKUP FAILED"$'\n'"- $(scope_title "$scope"): $failed" || warn "No alert was sent. Set up a channel in Alerts & Notifications."; fi
     err "Backup $ts has problems: $failed"; return 1
   fi
   log "Backup $ts ($scope) finished"; ok "Backup $ts of $(scope_title "$scope") ($(du -sh "$BK_WORK" | cut -f1))"
+  if event_on backup_ok; then alert_send "BACKUP FINISHED"$'\n'"- $(scope_title "$scope"): $ts, $(du -sh "$BK_WORK" | cut -f1)" || true; fi
   backup_notify up "Backup $ts OK" "$push" || { err "Backup is fine, but the notification could not be sent"; return 1; }
 }
 do_schedule_backup() { # scope HH:MM|off ; one timer per category

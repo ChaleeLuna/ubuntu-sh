@@ -32,7 +32,7 @@ umask 022
 # BEGIN MODULES (the bundle replaces this block with the content of the files)
 SM_BUNDLED=no
 SM_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
-SM_MODULES=(core ui system users security updates ports ssh nginx docker projects logs postgres gdrive backup pgbackup monitoring tailscale cloudflare swap ram optimize alerts loginalert tools logview webui_assets webui selfupdate services cron uninstall live cli)
+SM_MODULES=(core ui system users security updates ports ssh nginx docker projects logs postgres gdrive backup pgbackup monitoring tailscale cloudflare swap ram optimize alerts loginalert events tools logview webui_assets webui selfupdate services cron uninstall live cli)
 for SM_MODULE in "${SM_MODULES[@]}"; do
   # shellcheck source=/dev/null
   . "$SM_DIR/lib/$SM_MODULE.sh" || { echo "ERROR: cannot load $SM_DIR/lib/$SM_MODULE.sh. Copy the lib directory next to this script." >&2; exit 1; }

@@ -106,13 +106,13 @@ alerts_check() { # runs from the timer; also prints what it found
   install -d -m 700 "$CONF_DIR"; touch "$ALERT_STATE"; chmod 600 "$ALERT_STATE"
   exec 7>/run/lock/server-manager-alerts.lock; flock -n 7 || return 0
   remind=$(( $(alert_value REMIND) * 3600 ))
-  cur=$(alert_checks); conf_set "$CONF_DIR/main.conf" ALERT_LAST "$now"
+  cur=$(alert_checks | events_filter); conf_set "$CONF_DIR/main.conf" ALERT_LAST "$now"
   tmp=$(mktemp "$ALERT_STATE.XXXXXX") || return 1
   boot=$(cat /proc/sys/kernel/random/boot_id)
   old=$(conf_get "$CONF_DIR/main.conf" ALERT_BOOT)
   if [[ $old != "$boot" ]]; then
     conf_set "$CONF_DIR/main.conf" ALERT_BOOT "$boot"
-    [[ -n $old ]] && new+="- The server was restarted ($(uptime -s))"$'\n'
+    [[ -n $old ]] && event_on reboot && new+="- The server was restarted ($(uptime -s))"$'\n'
   fi
   while IFS=$'\t' read -r k t; do
     [[ -n $k ]] || continue
@@ -130,11 +130,11 @@ alerts_check() { # runs from the timer; also prints what it found
   [[ -n $new ]] && { alert_send "PROBLEM"$'\n'"$new" || true; log "Alert: ${new//$'\n'/ }"; }
   [[ -n $still ]] && alert_send "STILL A PROBLEM"$'\n'"$still"
   # New image versions: checked once a day, each one reported once
-  if [[ $(alert_value UPDATES) == yes ]] && have docker && { [[ ! -f $IMG_CACHE ]] || (( now - $(stat -c %Y "$IMG_CACHE") > 86400 )); }; then
+  if event_on app_versions && have docker && { [[ ! -f $IMG_CACHE ]] || (( now - $(stat -c %Y "$IMG_CACHE") > 86400 )); }; then
     images_check >/dev/null 2>&1; k=$(images_new_for_alert)
     [[ -n $k ]] && alert_send "NEW VERSIONS AVAILABLE (App Management > New versions)"$'\n'"$k"
   fi
-  k=$(update_new_for_alert); [[ -n $k ]] && alert_send "NEW SERVER-MANAGER VERSION $k (System Settings & Maintenance > Updates of server-manager)"
+  k=""; event_on sm_version && k=$(update_new_for_alert); [[ -n $k ]] && alert_send "NEW SERVER-MANAGER VERSION $k (System Settings & Maintenance > Updates of server-manager)"
   [[ -n $gone ]] && { alert_send "OK AGAIN"$'\n'"$gone"; log "Resolved: ${gone//$'\n'/ }"; }
   if [[ -n $(grep -v '^!' <<<"$cur" | grep .) ]]; then alert_heartbeat down "$(cut -f2 <<<"$cur" | paste -sd';')"; else alert_heartbeat up "All checks passed"; fi
   if [[ -n $cur ]]; then cut -f2 <<<"$cur"; else echo "All checks passed."; fi
@@ -153,7 +153,7 @@ EOF
   printf '[Unit]\nDescription=Server Manager alerts every 5 minutes\n[Timer]\nOnBootSec=2min\nOnUnitActiveSec=5min\n[Install]\nWantedBy=timers.target\n' >"/etc/systemd/system/$ALERT_UNIT.timer"
   systemctl daemon-reload && systemctl enable --now "$ALERT_UNIT.timer" && log "Alerts on"
   # SSH login messages come with the alerts, unless they were turned off on purpose
-  [[ $(alert_value SSH_LOGIN) == no ]] || login_alert_on
+  if event_on ssh; then login_alert_add; fi
 }
 alerts_off() { systemctl disable --now "$ALERT_UNIT.timer"; login_alert_remove; log "Alerts off"; }
 alerts_active() { systemctl is-active --quiet "$ALERT_UNIT.timer"; }
@@ -225,7 +225,7 @@ menu_alerts() {
   local c
   while c=$(ui_menu "Alerts & Notifications" "Sending to: $(alert_channels). Checks: $(alerts_active && echo "on, every 5 minutes" || echo off)" \
       status "Problems right now and settings" telegram "Telegram" line "LINE" discord "Discord" kuma "Uptime Kuma heartbeat (notices a dead server)" \
-      limits "Thresholds" sshlogin "Message on every SSH login - $(login_alert_installed && echo on || echo off)" updates "Daily message about new app versions - $(alert_value UPDATES)" test "Send a test message" toggle "Turn the checks $(alerts_active && echo off || echo on)"); do
+      limits "Thresholds" events "Events: what sends a message" sshlogin "SSH login messages: quiet users and networks" test "Send a test message" toggle "Turn the checks $(alerts_active && echo off || echo on)"); do
     case $c in
       status) clear; echo "Checking ..."; alert_report | ui_text "Alerts" ;;
       telegram) wizard_telegram ;;
@@ -234,7 +234,7 @@ menu_alerts() {
       kuma) wizard_alert_push ;;
       limits) wizard_alert_limits ;;
       sshlogin) menu_login_alert ;;
-      updates) if [[ $(alert_value UPDATES) == yes ]]; then conf_set "$ALERT_CONF" UPDATES no; else conf_set "$ALERT_CONF" UPDATES yes; fi ;;
+      events) menu_events ;;
       test) [[ $(alert_channels) == none ]] && { ui_msg "Alerts" "Add Telegram, LINE or Discord first."; continue; }; run_screen "Send a test message" alert_send "Test: alerts from this server reach you here." ;;
       toggle) if alerts_active; then alerts_off; else [[ $(alert_channels) == none ]] && ui_msg "No channel" "Checks run, but no message is sent until you add Telegram, LINE, Discord or Uptime Kuma."; alerts_on; fi ;;
     esac

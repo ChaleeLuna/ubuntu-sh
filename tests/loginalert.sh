@@ -17,9 +17,9 @@ cnt(){ grep -c "SSH LOGIN: ${1:-t1} from" /tmp/la-mock.log; }
 fresh(){ rm -f "$CONF_DIR/sshlogin.last"; }
 pamline(){ grep -c 'ssh-login-alert' /etc/pam.d/sshd; }
 
-conf_del_ssh(){ sed -i '/^SSH_LOGIN=/d' "$ALERT_CONF"; }
+conf_del_ssh(){ sed -i '/^SSH_LOGIN=/d; /^EV_SSH=/d' "$ALERT_CONF"; }
 conf_del_ssh; alerts_off >/dev/null 2>&1; alerts_on >/dev/null 2>&1; a=$(pamline); alerts_off >/dev/null 2>&1; b=$(pamline)
-[[ $a == 1 && $b == 0 && $(alert_value SSH_LOGIN) == yes ]] && ok "follows alerts switch" || bad "follows alerts switch" "after on $a, after off $b, setting $(alert_value SSH_LOGIN)"
+[[ $a == 1 && $b == 0 && $(event_on ssh; echo $?) == 0 ]] && ok "follows alerts switch" || bad "follows alerts switch" "after on $a, after off $b, event ssh $(event_on ssh; echo $?)"
 login_alert_on >/dev/null 2>&1; fresh; sshl; sleep 5
 grep -q 'SSH LOGIN: t1 from 127.0.0.1 (publickey)' /tmp/la-mock.log && ok "alert on login" || bad "alert on login" "$(tail -2 /tmp/la-mock.log)"
 sshl; sleep 4; [[ $(cnt) == 1 ]] && ok "once per 10 minutes" || bad "once per 10 minutes" "$(cnt) messages"

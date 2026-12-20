@@ -32,8 +32,8 @@ login_alert_remove() { # hook and PAM line, without touching the setting
   fi
   rm -f "$LOGIN_HOOK"
 }
-login_alert_on() { conf_set "$ALERT_CONF" SSH_LOGIN yes; login_alert_add && log "SSH login alerts on"; }
-login_alert_off() { conf_set "$ALERT_CONF" SSH_LOGIN no; login_alert_remove; log "SSH login alerts off"; }
+login_alert_on() { event_set ssh on; }
+login_alert_off() { event_set ssh off; }
 
 login_alert_quiet() { # user ip -> 0 when no message is wanted for them
   local u
@@ -58,7 +58,7 @@ do_login_alert() { # user ip ; from the PAM hook
   local u=$1 ip=$2 f="$CONF_DIR/sshlogin.last" now last tmp
   [[ $u =~ ^[a-z_][a-z0-9_.-]*\$?$ && ${#u} -le 32 ]] || return 0
   [[ $ip =~ ^[0-9A-Fa-f.:]{2,45}$ ]] || ip="unknown"
-  [[ $(alert_value SSH_LOGIN) == yes && $(alert_channels) != none ]] || return 0
+  event_on ssh && [[ $(alert_channels) != none ]] || return 0
   login_alert_quiet "$u" "$ip" && return 0
   now=$EPOCHSECONDS
   last=$(awk -v u="$u" -v a="$ip" '$1 == u && $2 == a { print $3 }' "$f" 2>/dev/null | tail -n 1)
