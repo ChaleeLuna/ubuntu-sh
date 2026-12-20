@@ -71,8 +71,10 @@ matter without hunting.
 ## Constraints
 
 - Web server stays Python stdlib, strict CSP ('self' only), no external fonts.
-- The users file becomes owned by the web service user (mode 600) so it can
-  write a new hash; root keeps editing it from the menu. A compromised web
+- The users file moves into the web service's own state directory (the only
+  place its systemd sandbox may write), owned by the web service user, mode
+  600, so it can write a new hash; root keeps editing it from the menu, and
+  an install moves an old users file there. A compromised web
   process could already show anything to anyone, so this adds no reach outside
   the dashboard.
 - Password change needs the current password and the same rate limit as sign-in.
