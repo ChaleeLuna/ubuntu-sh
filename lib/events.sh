@@ -102,6 +102,7 @@ after_update() {
     [[ -f /etc/systemd/system/$EVENTS_UNIT.timer ]] || events_timer_on
     if event_on ssh && ! login_alert_installed; then login_alert_add; fi
   fi
+  speedtest_ensure
   return 0
 }
 events_attack() { # message ; at most one in EVENTS_ATTACK_SECS

@@ -16,6 +16,7 @@ Administrators only:
   server-manager backup docker        Back up Docker volumes and apps (also: web, system, all)
   server-manager backup db NAME       Back up one database now
   server-manager alerts check         Check for problems and send alerts
+  server-manager speedtest run        Measure the internet speed now
   server-manager web-uninstall [keep|purge]  Remove the web dashboard
   server-manager update check         Is there a newer version? (exit 10 = yes)
   server-manager update install       Install the newest version (signed) from GitHub
@@ -74,6 +75,7 @@ do_self_install() {
     install -o root -g root -m 755 "$tmp" "$BIN_PATH" && log "Installed version $SM_VERSION" || rc=1
     # An installed dashboard of another version is updated along; accounts and sessions stay
     if (( rc == 0 )) && web_installed && [[ $(web_version) != "$SM_VERSION" ]]; then info "Updating the web dashboard to $SM_VERSION"; do_web_install >/dev/null || warn "The web dashboard could not be updated"; fi
+    (( rc == 0 )) && after_update
   else err "Could not build the installable file"; rc=1; fi
   rm -f "${tmp:?}"; return "$rc"
 }
@@ -98,7 +100,8 @@ menu_cat_monitor() { cat_menu "Monitoring" "Watch what happens on the server" \
   live live_status "Live status" \
   tools menu_tools "Dashboards: Uptime Kuma, Beszel, Dozzle" \
   logs menu_logs "Log Manager: sizes and limits" \
-  services menu_services "Services (systemctl)"; }
+  services menu_services "Services (systemctl)" \
+  speed menu_speedtest "Internet speed (speedtest, daily at 04:00)"; }
 menu_cat_system() { cat_menu "System Settings & Maintenance" "Base settings and maintenance" \
   settings menu_system "Hostname, timezone, activity log" \
   selfupdate menu_selfupdate "Updates of server-manager (version $SM_VERSION)" \
@@ -166,6 +169,7 @@ main() {
         rollback) do_update_rollback; return ;;
         *) usage >&2; return 2 ;;
       esac ;;
+    speedtest) [[ ${2:-} == run ]] || { usage >&2; return 2; }; do_speedtest; return ;;
     web-update) after_update; if web_installed && [[ $(web_version) != "$SM_VERSION" ]]; then do_web_install >/dev/null; fi; return ;;
     web-uninstall) [[ ${2:-keep} =~ ^(keep|purge)$ ]] || { usage >&2; return 2; }; do_web_uninstall "${2:-keep}"; return ;;
     alerts)
