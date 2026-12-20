@@ -155,6 +155,7 @@ main() {
       return ;;
     install) do_self_install; return ;;
     web-collect) web_collect; return ;;
+    web-update) if web_installed && [[ $(web_version) != "$SM_VERSION" ]]; then do_web_install >/dev/null; fi; return ;;
     web-uninstall) [[ ${2:-keep} =~ ^(keep|purge)$ ]] || { usage >&2; return 2; }; do_web_uninstall "${2:-keep}"; return ;;
     alerts) [[ ${2:-} == check ]] || { usage >&2; return 2; }; alerts_check; return ;;
     ssh-undo) do_unharden_ssh; return ;;

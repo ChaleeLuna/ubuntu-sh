@@ -43,3 +43,52 @@ update_report() {
   [[ -n $UPD_NOTES ]] && { echo; echo "What changed in $UPD_VERSION:"; echo "$UPD_NOTES"; }
   return 0
 }
+
+bundle_version() { sed -n 's/^readonly SM_VERSION="\([0-9.]*\)".*/\1/p' "$1" 2>/dev/null | head -n 1; }   # file
+# Checks a downloaded program before it may replace the installed one
+update_verify() { # file signature version
+  local signers rc
+  signers=$(mktemp) || return 1
+  printf '%s\n' "$UPDATE_SIGNERS" >"$signers"
+  ssh-keygen -Y verify -f "$signers" -I release@server-manager -n server-manager -s "$2" <"$1" >/dev/null 2>&1; rc=$?
+  rm -f "${signers:?}"
+  (( rc == 0 )) || { err "The signature does not match: this file was not made by the owner of server-manager, or it was changed. Nothing was installed."; return 1; }
+  bash -n "$1" 2>/dev/null || { err "The downloaded program has syntax errors. Nothing was installed."; return 1; }
+  [[ $(bundle_version "$1") == "$3" ]] || { err "The downloaded program says version $(bundle_version "$1"), the release says $3. Nothing was installed."; return 1; }
+}
+# Replaces the program in one step (mv), so a running menu keeps its old file
+update_swap_in() { # new-file
+  local tmp; tmp=$(mktemp "$BIN_PATH.new.XXXXXX") || return 1
+  install -o root -g root -m 755 "$1" "$tmp" && mv -f "$tmp" "$BIN_PATH" || { rm -f "${tmp:?}"; return 1; }
+}
+do_update_install() { # uses update_latest; installs only a newer, verified release
+  local d rc=1
+  if [[ -z $UPD_VERSION ]]; then update_latest || return 1; fi
+  version_newer "$UPD_VERSION" "$SM_VERSION" || { info "Already up to date ($SM_VERSION)."; return 0; }
+  need_space 50 "the update" || return 1
+  # Next to the program, so the final move stays on one disk
+  d=$(mktemp -d "$BIN_PATH.dl.XXXXXX") || return 1
+  info "Downloading version $UPD_VERSION"
+  if ! curl -fsSL -m 120 -o "$d/server-manager" "$UPD_BIN_URL" || ! curl -fsSL -m 60 -o "$d/server-manager.sig" "$UPD_SIG_URL"; then
+    err "The download failed. Nothing was installed."
+  elif update_verify "$d/server-manager" "$d/server-manager.sig" "$UPD_VERSION"; then
+    cp -p "$BIN_PATH" "$BIN_PATH.previous" 2>/dev/null
+    if update_swap_in "$d/server-manager"; then
+      rc=0; log "Updated from $SM_VERSION to $UPD_VERSION"; ok "Installed version $UPD_VERSION. The previous one is kept for 'Roll back'."
+      # Only the new program carries the new web dashboard
+      "$BIN_PATH" web-update || warn "The web dashboard could not be updated"
+    else err "The new program could not be put in place. Nothing was changed."; fi
+  fi
+  rm -rf "${d:?}"
+  return $rc
+}
+do_update_rollback() {
+  local old
+  [[ -f $BIN_PATH.previous ]] || { err "There is no earlier version to go back to."; return 1; }
+  bash -n "$BIN_PATH.previous" || { err "The earlier version is damaged. Nothing was changed."; return 1; }
+  old=$(mktemp) || return 1; cp -p "$BIN_PATH" "$old"
+  update_swap_in "$BIN_PATH.previous" || { rm -f "${old:?}"; return 1; }
+  install -o root -g root -m 755 "$old" "$BIN_PATH.previous"; rm -f "${old:?}"
+  log "Rolled back to $(bundle_version "$BIN_PATH")"; ok "Version $(bundle_version "$BIN_PATH") is installed again."
+  "$BIN_PATH" web-update || warn "The web dashboard could not be updated"
+}
