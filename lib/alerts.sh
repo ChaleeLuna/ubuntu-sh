@@ -134,6 +134,7 @@ alerts_check() { # runs from the timer; also prints what it found
     images_check >/dev/null 2>&1; k=$(images_new_for_alert)
     [[ -n $k ]] && alert_send "NEW VERSIONS AVAILABLE (App Management > New versions)"$'\n'"$k"
   fi
+  k=$(update_new_for_alert); [[ -n $k ]] && alert_send "NEW SERVER-MANAGER VERSION $k (System Settings & Maintenance > Updates of server-manager)"
   [[ -n $gone ]] && { alert_send "OK AGAIN"$'\n'"$gone"; log "Resolved: ${gone//$'\n'/ }"; }
   if [[ -n $(grep -v '^!' <<<"$cur" | grep .) ]]; then alert_heartbeat down "$(cut -f2 <<<"$cur" | paste -sd';')"; else alert_heartbeat up "All checks passed"; fi
   if [[ -n $cur ]]; then cut -f2 <<<"$cur"; else echo "All checks passed."; fi

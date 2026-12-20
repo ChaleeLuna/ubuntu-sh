@@ -54,3 +54,31 @@ reset; mk 9.9.9; update_latest 2>/dev/null; : >/tmp/err
 sleep 1; do_update_install >/dev/null 2>&1; sleep 1; kill $L; wait $L 2>/dev/null
 [[ ! -s /tmp/err ]] && ok "running menu survives" || bad "running menu survives" "$(head -2 /tmp/err | tr '\n' ' ')"
 reset; do_web_install >/dev/null 2>&1
+
+echo "=== menu, command, alert"
+# The installed program under test points at the fake GitHub and accepts the test key
+sed -e "s#^UPDATE_API=.*#UPDATE_API=\"$UPDATE_API\"#" -e "s#^UPDATE_SIGNERS=.*#UPDATE_SIGNERS='$UPDATE_SIGNERS'#" new.sh >/tmp/new-test.sh
+treset(){ install -m 755 /tmp/new-test.sh "$BIN_PATH"; rm -f "$BIN_PATH.previous"; }
+treset; mk 9.9.9; "$BIN_PATH" update check >/tmp/o 2>&1; c1=$?
+mk "$SM_VERSION"; "$BIN_PATH" update check >/dev/null 2>&1; c2=$?
+mv $F/latest.json $F/latest.off; "$BIN_PATH" update check >/dev/null 2>&1; c3=$?; mv $F/latest.off $F/latest.json
+[[ $c1 == 10 && $c2 == 0 && $c3 == 1 ]] && grep -q 'A newer version is available.' /tmp/o && ok "cli check" || bad "cli check" "newer=$c1 same=$c2 error=$c3"
+treset; mk 9.9.9; "$BIN_PATH" update install >/tmp/o 2>&1; i=$?; v1=$(bundle_version "$BIN_PATH")
+"$BIN_PATH" update rollback >/tmp/o2 2>&1; r=$?; v2=$(bundle_version "$BIN_PATH")
+[[ $i == 0 && $v1 == 9.9.9 && $r == 0 && $v2 == "$SM_VERSION" ]] && ok "cli install and rollback" || bad "cli install and rollback" "install=$i($v1) rollback=$r($v2) $(tail -1 /tmp/o)"
+treset; id dep >/dev/null 2>&1 || useradd -m -s /bin/bash dep; do_setup_deploy_role dep >/dev/null 2>&1; before=$(sum)
+su - dep -c "sudo -n $BIN_PATH update install" >/tmp/o 2>&1; d=$?
+[[ $d != 0 && $(sum) == "$before" ]] && ok "deploy refused" || bad "deploy refused" "exit $d $(tail -1 /tmp/o)"
+python3 mock_notify.py >/tmp/mock.log 2>&1 & MOCK=$!; sleep 1
+TG_API=http://127.0.0.1:9888; conf_set "$ALERT_CONF" TG_TOKEN 123:x; conf_set "$ALERT_CONF" TG_CHAT 1
+rm -f "$CONF_DIR/update.cache" "$CONF_DIR/update.sent"; mk 9.9.9
+alerts_check >/dev/null 2>&1; alerts_check >/dev/null 2>&1; alerts_check >/dev/null 2>&1; sleep 1; n1=$(grep -c 'NEW SERVER-MANAGER VERSION' /tmp/mock.log)
+mk 9.9.10; rm -f "$CONF_DIR/update.cache"; alerts_check >/dev/null 2>&1; sleep 1; n2=$(grep -c 'NEW SERVER-MANAGER VERSION' /tmp/mock.log)
+kill $MOCK; [[ $n1 == 1 && $n2 == 2 ]] && ok "alert once" || bad "alert once" "after first version $n1, after second $n2"
+treset; mk 9.9.9; apt-get install -y tmux >/dev/null 2>&1
+tm(){ tmux -L su "$@"; }; tm kill-server 2>/dev/null; tm new -d -s a -x 100 -y 40 "$BIN_PATH"; sleep 3
+for i in $(seq 17); do tm send-keys -t a Down; sleep .05; done; tm send-keys -t a Enter; sleep 2
+entry=$(tm capture-pane -p -t a | grep -o 'Updates of server-manager (version [0-9.]*)')
+tm kill-server
+treset; reset
+[[ -n $entry ]] && ok "menu entry" || bad "menu entry" "not in System Settings & Maintenance"

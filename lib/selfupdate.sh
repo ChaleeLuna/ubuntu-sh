@@ -92,3 +92,34 @@ do_update_rollback() {
   log "Rolled back to $(bundle_version "$BIN_PATH")"; ok "Version $(bundle_version "$BIN_PATH") is installed again."
   "$BIN_PATH" web-update || warn "The web dashboard could not be updated"
 }
+
+# One alert per new version, and at most one question to GitHub a day
+update_new_for_alert() {
+  local cache="$CONF_DIR/update.cache" sent="$CONF_DIR/update.sent" v
+  if [[ ! -f $cache ]] || (( EPOCHSECONDS - $(stat -c %Y "$cache") > 86400 )); then
+    if update_latest 2>/dev/null; then echo "$UPD_VERSION" >"$cache"; else touch "$cache"; fi
+  fi
+  v=$(cat "$cache" 2>/dev/null)
+  [[ -n $v ]] && version_newer "$v" "$SM_VERSION" && ! grep -qsxF "$v" "$sent" || return 0
+  echo "$v" >>"$sent"; echo "$v"
+}
+menu_selfupdate() {
+  local c prev
+  while prev=$(bundle_version "$BIN_PATH.previous"); c=$(ui_menu "Updates of server-manager" "Installed version $SM_VERSION. Updates come from github.com/ChaleeLuna/ubuntu-sh and are checked against the owner's signature." \
+      check "Check for updates" install "Update now" rollback "Roll back$([[ -n $prev ]] && echo " to version $prev" || echo " (no earlier version kept)")"); do
+    case $c in
+      check) clear; echo "Asking GitHub ..."; if update_latest 2>/tmp/srvmgr-upd.$$; then update_report | ui_text "Updates"; else ui_msg "Updates" "$(cat /tmp/srvmgr-upd.$$)"; fi; rm -f "/tmp/srvmgr-upd.$$" ;;
+      install)
+        clear; echo "Asking GitHub ..."
+        update_latest 2>/tmp/srvmgr-upd.$$ || { ui_msg "Updates" "$(cat /tmp/srvmgr-upd.$$)"; rm -f "/tmp/srvmgr-upd.$$"; continue; }
+        rm -f "/tmp/srvmgr-upd.$$"
+        version_newer "$UPD_VERSION" "$SM_VERSION" || { ui_msg "Updates" "Version $SM_VERSION is the newest. Nothing to do."; continue; }
+        ui_yesno "Update to $UPD_VERSION" "$(update_report | head -c 1500)\n\nInstall version $UPD_VERSION now? The menu closes afterwards; open it again to use the new version." yes || continue
+        run_screen "Update to $UPD_VERSION" do_update_install && { clear; echo "Updated. Run server-manager again."; exit 0; } ;;
+      rollback)
+        [[ -n $prev ]] || { ui_msg "Roll back" "There is no earlier version to go back to."; continue; }
+        ui_yesno "Roll back" "Go back from $SM_VERSION to $prev?" || continue
+        run_screen "Roll back to $prev" do_update_rollback && { clear; echo "Rolled back. Run server-manager again."; exit 0; } ;;
+    esac
+  done
+}

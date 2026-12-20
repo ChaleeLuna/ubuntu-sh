@@ -17,6 +17,9 @@ Administrators only:
   server-manager backup db NAME       Back up one database now
   server-manager alerts check         Check for problems and send alerts
   server-manager web-uninstall [keep|purge]  Remove the web dashboard
+  server-manager update check         Is there a newer version? (exit 10 = yes)
+  server-manager update install       Install the newest version (signed) from GitHub
+  server-manager update rollback      Go back to the version before
   server-manager install              Install or update $BIN_PATH
 
 For developers:
@@ -98,6 +101,7 @@ menu_cat_monitor() { cat_menu "Monitoring" "Watch what happens on the server" \
   services menu_services "Services (systemctl)"; }
 menu_cat_system() { cat_menu "System Settings & Maintenance" "Base settings and maintenance" \
   settings menu_system "Hostname, timezone, activity log" \
+  selfupdate menu_selfupdate "Updates of server-manager (version $SM_VERSION)" \
   cron menu_cron "Scheduled jobs (cron)" \
   backup menu_backup_system "Backup & restore: server settings" \
   bsettings menu_backup_settings "Backup settings: Google Drive (rclone), days kept, encryption key" \
@@ -155,6 +159,13 @@ main() {
       return ;;
     install) do_self_install; return ;;
     web-collect) web_collect; return ;;
+    update)
+      case ${2:-} in
+        check) update_latest || return 1; update_report; if version_newer "$UPD_VERSION" "$SM_VERSION"; then return 10; fi; return 0 ;;
+        install) do_update_install; return ;;
+        rollback) do_update_rollback; return ;;
+        *) usage >&2; return 2 ;;
+      esac ;;
     web-update) if web_installed && [[ $(web_version) != "$SM_VERSION" ]]; then do_web_install >/dev/null; fi; return ;;
     web-uninstall) [[ ${2:-keep} =~ ^(keep|purge)$ ]] || { usage >&2; return 2; }; do_web_uninstall "${2:-keep}"; return ;;
     alerts) [[ ${2:-} == check ]] || { usage >&2; return 2; }; alerts_check; return ;;
