@@ -88,7 +88,7 @@ bk_tar() { # name title paths... ; only paths that exist
 bk_web() { bk_tar web "Nginx, certificates and website files" etc/nginx etc/letsencrypt "${SITES_DIR#/}" var/www; }
 bk_system() {
   bk_tar config "Server settings" etc/server-manager etc/docker/daemon.json etc/fail2ban/jail.d etc/ssh/sshd_config.d etc/cron.d etc/chrony/conf.d \
-    etc/sysctl.d var/lib/server-manager/web/users usr/local/lib/server-manager opt/monitoring opt/postgres root/.config/rclone etc/systemd/system/server-manager-backup@.service
+    etc/sysctl.d var/lib/server-manager/web-state/users usr/local/lib/server-manager opt/monitoring opt/postgres root/.config/rclone etc/systemd/system/server-manager-backup@.service
 }
 bk_retention() {
   local keep cutoff d newest base db sc; local -A safe=(); keep=$(conf_get "$BACKUP_CONF" KEEP_DAYS 7)

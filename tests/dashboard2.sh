@@ -52,3 +52,7 @@ docker inspect crashy >/dev/null 2>&1 || docker run -d --name crashy --restart o
 jq -e '.table.columns[-2:] == ["HEALTH", "RESTARTS"] and ([.table.rows[] | select(.[0] == "crashy") | .[-1] | tonumber] | .[0] >= 1)' $D/docker.json >/dev/null \
   && ok "docker health" || bad "docker health" "$(jq -c '.table.columns, [.table.rows[] | select(.[0] == "crashy")]' $D/docker.json)"
 kill $SSHP 2>/dev/null
+
+echo "=== backup"
+# The system backup must carry the dashboard accounts where they now live
+declare -f bk_system | grep -q 'var/lib/server-manager/web-state/users' && ok "backup has accounts" || bad "backup has accounts" "bk_system does not list web-state/users"
