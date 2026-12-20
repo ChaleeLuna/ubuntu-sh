@@ -69,7 +69,7 @@ treset; mk 9.9.9; "$BIN_PATH" update install >/tmp/o 2>&1; i=$?; v1=$(bundle_ver
 treset; id dep >/dev/null 2>&1 || useradd -m -s /bin/bash dep; do_setup_deploy_role dep >/dev/null 2>&1; before=$(sum)
 su - dep -c "sudo -n $BIN_PATH update install" >/tmp/o 2>&1; d=$?
 [[ $d != 0 && $(sum) == "$before" ]] && ok "deploy refused" || bad "deploy refused" "exit $d $(tail -1 /tmp/o)"
-python3 mock_notify.py >/tmp/mock.log 2>&1 & MOCK=$!; sleep 1
+pkill -f mock_notify.py; python3 mock_notify.py >/tmp/mock.log 2>&1 & MOCK=$!; sleep 1
 TG_API=http://127.0.0.1:9888; conf_set "$ALERT_CONF" TG_TOKEN 123:x; conf_set "$ALERT_CONF" TG_CHAT 1
 rm -f "$CONF_DIR/update.cache" "$CONF_DIR/update.sent"; mk 9.9.9
 alerts_check >/dev/null 2>&1; alerts_check >/dev/null 2>&1; alerts_check >/dev/null 2>&1; sleep 1; n1=$(grep -c 'NEW SERVER-MANAGER VERSION' /tmp/mock.log)
