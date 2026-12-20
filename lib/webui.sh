@@ -162,6 +162,103 @@ web_maintenance() {
     --slurpfile boots "$d/boots" --slurpfile packages "$d/packages" | web_put maintenance
   rm -rf "${d:?}"
 }
+# --- config: the server's setup, read only, every 5 minutes -----------------------
+cfg_jobs() { # NAME SCHEDULE USER STATE LAST-RUN RESULT
+  local n line t c
+  for n in $(list_jobs); do
+    line=$(journalctl -t "sm-job-$n" --since "-7d" --no-pager -o short-iso 2>/dev/null | grep 'finished with exit code' | tail -n 1)
+    t=$(cut -d' ' -f1 <<<"$line" | sed 's/T/ /; s/:[0-9][0-9][+-].*//'); c=$(sed -n 's/.*finished with exit code \([0-9]*\)$/\1/p' <<<"$line")
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "$(job_schedule "$n")" "$(job_user "$n")" "$(job_off "$n" && echo off || echo on)" "${t:--}" \
+      "$( [[ -z $c ]] && echo "-" || { [[ $c == 0 ]] && echo ok || echo "failed (exit $c)"; })"
+  done
+}
+cfg_cron_other() { # SOURCE SCHEDULE USER COMMAND ; cron entries not made by server-manager
+  local f u
+  for f in /etc/crontab /etc/cron.d/*; do
+    [[ -f $f && $(basename "$f") != sm-* ]] || continue
+    awk -v s="$(basename "$f")" '/^[[:space:]]*(#|$)/ || /^[A-Za-z_]+=/ { next }
+      $1 ~ /^@/ { u = $2; $1 = $1; c = $0; sub(/^[^ ]+ [^ ]+ /, "", c); print s "\t" $1 "\t" u "\t" substr(c, 1, 160); next }
+      NF >= 7 { sch = $1 " " $2 " " $3 " " $4 " " $5; u = $6; c = $0; for (i = 1; i <= 6; i++) sub(/^[[:space:]]*[^[:space:]]+/, "", c); sub(/^[[:space:]]+/, "", c); print s "\t" sch "\t" u "\t" substr(c, 1, 160) }' "$f"
+  done
+  for u in root $(getent passwd | awk -F: '$3 >= 1000 && $3 < 65534 { print $1 }'); do
+    crontab -l -u "$u" 2>/dev/null | awk -v u="$u" '/^[[:space:]]*(#|$)/ || /^[A-Za-z_]+=/ { next }
+      $1 ~ /^@/ { c = $0; sub(/^[^ ]+ /, "", c); print "crontab of " u "\t" $1 "\t" u "\t" substr(c, 1, 160); next }
+      NF >= 6 { sch = $1 " " $2 " " $3 " " $4 " " $5; c = $0; for (i = 1; i <= 5; i++) sub(/^[[:space:]]*[^[:space:]]+/, "", c); sub(/^[[:space:]]+/, "", c); print "crontab of " u "\t" sch "\t" u "\t" substr(c, 1, 160) }'
+  done
+}
+cfg_timers() { # TIMER NEXT LAST SERVICE
+  systemctl list-timers --all -o json 2>/dev/null | TZ=$(ui_tz) jq -r '.[] | [.unit,
+    (if (.next // 0) > 0 then (.next / 1e6 | floor | strflocaltime("%Y-%m-%d %H:%M")) else "-" end),
+    (if (.last // 0) > 0 then (.last / 1e6 | floor | strflocaltime("%Y-%m-%d %H:%M")) else "-" end), (.activates // "-")] | join("\t")' 2>/dev/null
+}
+cfg_ufw() { # NUMBER TO ACTION FROM
+  have ufw || return 0
+  ufw status numbered 2>/dev/null | sed -nE 's/^\[ *([0-9]+)\] +(.*[^ ]) +(ALLOW|DENY|REJECT|LIMIT)( IN| OUT| FWD)? +(.*[^ ]) *$/\1\t\2\t\3\4\t\5/p'
+}
+cfg_ssh() { # SETTING VALUE
+  sshd -T 2>/dev/null | awk '$1 ~ /^(port|permitrootlogin|passwordauthentication|pubkeyauthentication|kbdinteractiveauthentication|maxauthtries|allowusers|allowgroups|x11forwarding|clientaliveinterval)$/ { k = $1; $1 = ""; sub(/^ /, ""); print k "\t" $0 }'
+}
+cfg_jails() { # JAIL BANNED FAILED-NOW BANTIME MAXRETRY
+  local j s
+  have fail2ban-client || return 0
+  for j in $(fail2ban-client status 2>/dev/null | sed -n 's/.*Jail list:[[:space:]]*//p' | tr ',' ' '); do
+    s=$(fail2ban-client status "$j" 2>/dev/null)
+    printf '%s\t%s\t%s\t%s\t%s\n' "$j" "$(sed -n 's/.*Currently banned:[[:space:]]*//p' <<<"$s")" "$(sed -n 's/.*Currently failed:[[:space:]]*//p' <<<"$s")" \
+      "$(fail2ban-client get "$j" bantime 2>/dev/null) s" "$(fail2ban-client get "$j" maxretry 2>/dev/null)"
+  done
+}
+cfg_users() { # USER UID GROUPS SHELL LAST-LOGIN
+  local u uid sh last
+  while IFS=: read -r u _ uid _ _ _ sh; do
+    (( uid == 0 || (uid >= 1000 && uid < 65534) )) || continue
+    last=$(lastlog -u "$u" 2>/dev/null | awk 'NR == 2 { if ($0 ~ /Never logged in/) print "never"; else { $1 = $2 = $3 = ""; sub(/^ +/, ""); print } }')
+    printf '%s\t%s\t%s\t%s\t%s\n' "$u" "$uid" "$(id -nG "$u" 2>/dev/null | tr ' ' ',')" "$sh" "${last:--}"
+  done < <(getent passwd)
+}
+cfg_sites() { # WEBSITE TYPE TARGET SSL
+  local s f ssl
+  have nginx || return 0
+  for s in $(list_sites); do
+    f="$SITES_DIR/$s.conf"; ssl=$(conf_get "$f" SSL no); [[ $(conf_get "$f" TUNNEL) == yes ]] && ssl="Cloudflare"
+    printf '%s\t%s\t%s\t%s\n' "$s" "$(conf_get "$f" TYPE)" "$(conf_get "$f" TARGET)" "$ssl"
+  done
+}
+cfg_databases() { # DATABASE SIZE OWNER
+  local q="select datname, pg_size_pretty(pg_database_size(datname)), pg_get_userbyid(datdba) from pg_database where not datistemplate and datname <> 'postgres' order by 1"
+  if have docker && pg_ready 2>/dev/null; then pg_sql -F $'\t' -c "$q" 2>/dev/null; fi
+  if pg_native 2>/dev/null && pg_native_ready; then PG_NATIVE=yes pg_sql -F $'\t' -c "$q" 2>/dev/null | sed 's/\t/ (apt)\t/'; fi
+  return 0
+}
+web_config() {
+  local d f; d=$(mktemp -d) || return 1
+  cfg_jobs | WEB_KEEP_ORDER=yes tsv_table NAME SCHEDULE USER STATE "LAST RUN" RESULT >"$d/jobs"
+  cfg_cron_other | WEB_KEEP_ORDER=yes tsv_table SOURCE SCHEDULE USER COMMAND >"$d/cron_other"
+  cfg_timers | WEB_KEEP_ORDER=yes tsv_table TIMER NEXT LAST SERVICE >"$d/timers"
+  cfg_ufw | WEB_KEEP_ORDER=yes tsv_table NUMBER TO ACTION FROM >"$d/ufw"
+  cfg_ssh | WEB_KEEP_ORDER=yes tsv_table SETTING VALUE >"$d/ssh"
+  cfg_jails | WEB_KEEP_ORDER=yes tsv_table JAIL BANNED "FAILED NOW" BANTIME MAXRETRY >"$d/jails"
+  cfg_users | WEB_KEEP_ORDER=yes tsv_table USER UID GROUPS SHELL "LAST LOGIN" >"$d/users"
+  cfg_sites | WEB_KEEP_ORDER=yes tsv_table WEBSITE TYPE TARGET SSL >"$d/sites"
+  { have docker && docker info >/dev/null 2>&1 && docker images --format '{{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}'; } | WEB_KEEP_ORDER=yes tsv_table REPOSITORY TAG SIZE CREATED >"$d/images"
+  { have docker && docker info >/dev/null 2>&1 && docker volume ls --format '{{.Name}}\t{{.Driver}}' | while IFS=$'\t' read -r f s; do
+      printf '%s\t%s\t%s\n' "$f" "$s" "$(du -sh "/var/lib/docker/volumes/$f/_data" 2>/dev/null | cut -f1)"; done; } | WEB_KEEP_ORDER=yes tsv_table NAME DRIVER SIZE >"$d/volumes"
+  { have docker && docker info >/dev/null 2>&1 && docker network ls --format '{{.Name}}\t{{.Driver}}\t{{.Scope}}'; } | WEB_KEEP_ORDER=yes tsv_table NAME DRIVER SCOPE >"$d/networks"
+  cfg_databases | WEB_KEEP_ORDER=yes tsv_table DATABASE SIZE OWNER >"$d/databases"
+  { have tailscale && tailscale status --json 2>/dev/null | jq -r '([.Self] + [.Peer[]?]) | .[] | [.HostName, (.TailscaleIPs[0] // "-"), (.OS // "-"), (if .Online then "yes" else "no" end)] | join("\t")'; } |
+    WEB_KEEP_ORDER=yes tsv_table NAME IP OS ONLINE >"$d/tailscale"
+  cf_routes | WEB_KEEP_ORDER=yes tsv_table HOSTNAME SERVICE >"$d/tunnel"
+  for f in "$d"/*; do [[ -s $f ]] || echo '{"columns":["-"],"rows":[]}' >"$f"; done
+  jq -n -c --arg ufw_state "$( { have ufw && ufw status 2>/dev/null | grep -q '^Status: active' && echo active; } || echo inactive)" \
+    '{generated: now | floor, facts: {ufw: $ufw_state}, tables: ($ARGS.named | with_entries(select(.value | type == "array")) | map_values(.[0]))}' \
+    --slurpfile jobs "$d/jobs" --slurpfile cron_other "$d/cron_other" --slurpfile timers "$d/timers" --slurpfile ufw "$d/ufw" --slurpfile ssh "$d/ssh" \
+    --slurpfile jails "$d/jails" --slurpfile users "$d/users" --slurpfile sites "$d/sites" --slurpfile images "$d/images" --slurpfile volumes "$d/volumes" \
+    --slurpfile networks "$d/networks" --slurpfile databases "$d/databases" --slurpfile tailscale "$d/tailscale" --slurpfile tunnel "$d/tunnel" | web_put config
+  rm -rf "${d:?}"
+}
+web_speed() {
+  local latest; latest=$(tail -n 1 "$SPEED_FILE" 2>/dev/null); [[ -n $latest ]] || latest=null
+  speedtest_rows | WEB_KEEP_ORDER=yes tsv_table TIME DOWN UP PING SERVER RESULT | jq -c --argjson l "$latest" '{generated: now | floor, latest: $l, table: .}' | web_put speedtest
+}
 web_collect() { # runs as a service: system, containers and processes every 5 s; logs and security every 15 s; updates every 5 min
   local n=0 slow="" daily=""
   log_period() { echo "24 hours"; }     # the dashboard always shows one day, whatever the menu uses
@@ -171,7 +268,7 @@ web_collect() { # runs as a service: system, containers and processes every 5 s;
     web_sys
     web_docker; web_top
     if (( n % 3 == 0 )) && ! kill -0 "$slow" 2>/dev/null; then ( web_net; web_security; web_logs ) & slow=$!; fi
-    if (( n % 60 == 0 )) && ! kill -0 "$daily" 2>/dev/null; then ( web_maintenance ) & daily=$!; fi
+    if (( n % 60 == 0 )) && ! kill -0 "$daily" 2>/dev/null; then ( web_maintenance; web_config; web_speed ) & daily=$!; fi
     n=$((n + 1)); sleep 5
   done
 }

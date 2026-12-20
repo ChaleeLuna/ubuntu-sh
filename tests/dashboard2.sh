@@ -56,3 +56,27 @@ kill $SSHP 2>/dev/null
 echo "=== backup"
 # The system backup must carry the dashboard accounts where they now live
 declare -f bk_system | grep -q 'var/lib/server-manager/web-state/users' && ok "backup has accounts" || bad "backup has accounts" "bk_system does not list web-state/users"
+
+echo "=== config"
+do_save_job t3 root "30 3 * * *" "echo hello" >/dev/null 2>&1; do_run_job t3 >/dev/null 2>&1
+have ufw || apt_install ufw >/dev/null 2>&1
+web_config
+C=$WEB_DIR/data/config.json
+cols(){ jq -c ".tables.$1.columns" $C; }
+want='{"jobs":["NAME","SCHEDULE","USER","STATE","LAST RUN","RESULT"],"cron_other":["SOURCE","SCHEDULE","USER","COMMAND"],"timers":["TIMER","NEXT","LAST","SERVICE"],
+"ufw":["NUMBER","TO","ACTION","FROM"],"ssh":["SETTING","VALUE"],"jails":["JAIL","BANNED","FAILED NOW","BANTIME","MAXRETRY"],"users":["USER","UID","GROUPS","SHELL","LAST LOGIN"],
+"sites":["WEBSITE","TYPE","TARGET","SSL"],"images":["REPOSITORY","TAG","SIZE","CREATED"],"volumes":["NAME","DRIVER","SIZE"],"networks":["NAME","DRIVER","SCOPE"],
+"databases":["DATABASE","SIZE","OWNER"],"tailscale":["NAME","IP","OS","ONLINE"],"tunnel":["HOSTNAME","SERVICE"]}'
+jq -e --argjson w "$want" '.tables | to_entries | map({key, value: .value.columns}) | from_entries == $w' $C >/dev/null && ok "config tables" || bad "config tables" "$(jq -c '.tables | map_values(.columns)' $C | cut -c1-300)"
+jq -e '[.tables.jobs.rows[] | select(.[0] == "t3" and .[1] == "30 3 * * *" and .[5] == "ok")] | length == 1' $C >/dev/null && ok "jobs" || bad "jobs" "$(jq -c .tables.jobs.rows $C)"
+jq -e '(.facts.ufw | IN("active", "inactive")) and ([.tables.ssh.rows[] | .[0]] | index("port") != null) and ([.tables.timers.rows[]] | length > 3)' $C >/dev/null \
+  && ok "ufw ssh timers" || bad "ufw ssh timers" "$(jq -c '{f: .facts, ssh: .tables.ssh.rows[0:2], t: (.tables.timers.rows | length)}' $C)"
+jq -e '[.tables.users.rows[] | .[0]] | index("t1") != null' $C >/dev/null && jq -e '[.tables.sites.rows[] | .[0]] | index("demo.test") != null' $C >/dev/null \
+  && jq -e '(.tables.images.rows | length) > 0 and (.tables.networks.rows | length) > 0' $C >/dev/null && ok "users sites docker" || bad "users sites docker" "$(jq -c '.tables | map_values(.rows | length)' $C)"
+rm -f $C; ( have(){ case $1 in docker|ufw|tailscale|fail2ban-client|nginx) return 1 ;; esac; command -v "$1" >/dev/null 2>&1; }; web_config )
+jq -e '(.tables.images.rows | length) == 0 and (.tables.ufw.rows | length) == 0 and (.tables.tailscale.rows | length) == 0 and (.tables.jails.rows | length) == 0' $C >/dev/null \
+  && ok "bare server" || bad "bare server" "$(ls -l $C 2>&1)"
+do_remove_job t3
+printf '{"time":%s,"ok":true,"down":93500000,"up":41200000,"ping":12.3,"server":"TestNet, Bangkok","isp":"X"}\n' "$EPOCHSECONDS" >"$SPEED_FILE"; web_speed
+jq -e '.latest.down == 93500000 and .table.columns == ["TIME","DOWN","UP","PING","SERVER","RESULT"] and .table.rows[0][1] == "93.5 Mbit/s"' $WEB_DIR/data/speedtest.json >/dev/null \
+  && ok "speedtest json" || bad "speedtest json" "$(cat $WEB_DIR/data/speedtest.json 2>&1 | cut -c1-300)"
