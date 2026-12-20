@@ -152,8 +152,10 @@ ExecStart=$BIN_PATH alerts check
 EOF
   printf '[Unit]\nDescription=Server Manager alerts every 5 minutes\n[Timer]\nOnBootSec=2min\nOnUnitActiveSec=5min\n[Install]\nWantedBy=timers.target\n' >"/etc/systemd/system/$ALERT_UNIT.timer"
   systemctl daemon-reload && systemctl enable --now "$ALERT_UNIT.timer" && log "Alerts on"
+  # SSH login messages come with the alerts, unless they were turned off on purpose
+  [[ $(alert_value SSH_LOGIN) == no ]] || login_alert_on
 }
-alerts_off() { systemctl disable --now "$ALERT_UNIT.timer"; log "Alerts off"; }
+alerts_off() { systemctl disable --now "$ALERT_UNIT.timer"; login_alert_remove; log "Alerts off"; }
 alerts_active() { systemctl is-active --quiet "$ALERT_UNIT.timer"; }
 do_tg_find_chat() { # token -> chat id of the newest message the bot received
   printf 'url = "%s/bot%s/getUpdates"\n' "$TG_API" "$1" | curl -fsS -m 20 -K - | jq -r '[.result[]? | (.message // .channel_post // .my_chat_member) | .chat | select(.id)] | last | "\(.id)\t\(.title // .first_name // .username // "")"'
@@ -223,7 +225,7 @@ menu_alerts() {
   local c
   while c=$(ui_menu "Alerts & Notifications" "Sending to: $(alert_channels). Checks: $(alerts_active && echo "on, every 5 minutes" || echo off)" \
       status "Problems right now and settings" telegram "Telegram" line "LINE" discord "Discord" kuma "Uptime Kuma heartbeat (notices a dead server)" \
-      limits "Thresholds" updates "Daily message about new app versions - $(alert_value UPDATES)" test "Send a test message" toggle "Turn the checks $(alerts_active && echo off || echo on)"); do
+      limits "Thresholds" sshlogin "Message on every SSH login - $(login_alert_installed && echo on || echo off)" updates "Daily message about new app versions - $(alert_value UPDATES)" test "Send a test message" toggle "Turn the checks $(alerts_active && echo off || echo on)"); do
     case $c in
       status) clear; echo "Checking ..."; alert_report | ui_text "Alerts" ;;
       telegram) wizard_telegram ;;
@@ -231,6 +233,7 @@ menu_alerts() {
       discord) wizard_discord ;;
       kuma) wizard_alert_push ;;
       limits) wizard_alert_limits ;;
+      sshlogin) menu_login_alert ;;
       updates) if [[ $(alert_value UPDATES) == yes ]]; then conf_set "$ALERT_CONF" UPDATES no; else conf_set "$ALERT_CONF" UPDATES yes; fi ;;
       test) [[ $(alert_channels) == none ]] && { ui_msg "Alerts" "Add Telegram, LINE or Discord first."; continue; }; run_screen "Send a test message" alert_send "Test: alerts from this server reach you here." ;;
       toggle) if alerts_active; then alerts_off; else [[ $(alert_channels) == none ]] && ui_msg "No channel" "Checks run, but no message is sent until you add Telegram, LINE, Discord or Uptime Kuma."; alerts_on; fi ;;

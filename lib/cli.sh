@@ -168,7 +168,12 @@ main() {
       esac ;;
     web-update) if web_installed && [[ $(web_version) != "$SM_VERSION" ]]; then do_web_install >/dev/null; fi; return ;;
     web-uninstall) [[ ${2:-keep} =~ ^(keep|purge)$ ]] || { usage >&2; return 2; }; do_web_uninstall "${2:-keep}"; return ;;
-    alerts) [[ ${2:-} == check ]] || { usage >&2; return 2; }; alerts_check; return ;;
+    alerts)
+      case ${2:-} in
+        check) alerts_check; return ;;
+        ssh-login) do_login_alert "${3:-}" "${4:-}"; return ;;   # from the PAM hook
+        *) usage >&2; return 2 ;;
+      esac ;;
     ssh-undo) do_unharden_ssh; return ;;
     ssh-port-undo) do_undo_ssh_port; return ;;
     "") ;;
