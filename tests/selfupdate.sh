@@ -82,3 +82,8 @@ entry=$(tm capture-pane -p -t a | grep -o 'Updates of server-manager (version [0
 tm kill-server
 treset; reset
 [[ -n $entry ]] && ok "menu entry" || bad "menu entry" "not in System Settings & Maintenance"
+# A server without jq: the check installs it instead of reading nothing
+treset; mk 9.9.9; apt-get remove -y jq >/dev/null 2>&1
+"$BIN_PATH" update check >/tmp/o 2>&1; c=$?; hash -r; have jq; j=$?; apt-get install -y jq >/dev/null 2>&1
+[[ $c == 10 && $j == 0 ]] && ok "no jq" || bad "no jq" "exit $c, jq present=$j: $(tail -1 /tmp/o)"
+treset; reset

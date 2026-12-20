@@ -17,6 +17,7 @@ version_newer() { [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | tai
 update_latest() {
   local body code r
   UPD_TAG="" UPD_VERSION="" UPD_NOTES="" UPD_DATE="" UPD_BIN_URL="" UPD_SIG_URL=""
+  have jq || apt_install jq >/dev/null 2>&1 || { echo "jq is missing and could not be installed" >&2; return 1; }
   body=$(mktemp) || return 1
   code=$(curl -sS -m 20 -H 'Accept: application/vnd.github+json' -o "$body" -w '%{http_code}' "$UPDATE_API" 2>/dev/null)
   case $code in
