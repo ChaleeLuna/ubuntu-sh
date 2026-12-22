@@ -13,8 +13,8 @@ out=$(mktemp -d); bash server-manager.sh bundle >"$out/new.sh" || exit 1
 for r in "${releases[@]}"; do
   vm="srvmgr-test-${r/./}"
   ( multipass launch "$r" -n "$vm" -c 2 -m 2G -d 15G >/dev/null &&
-    multipass transfer "$out/new.sh" tests/tools.sh tests/backup.sh tests/fixes.sh tests/webui.sh tests/dashboard2.sh tests/loginalert.sh tests/events.sh tests/speedtest.sh tests/tunnellinks.sh tests/backupspage.sh tests/dockersites.sh tests/sitespage.sh tests/mock_notify.py "$vm:/home/ubuntu/" &&
-    for t in tools backup fixes webui dashboard2 loginalert events speedtest tunnellinks backupspage dockersites sitespage; do multipass exec "$vm" -- sudo bash "/home/ubuntu/$t.sh"; done >"$out/$vm.log" 2>&1
+    multipass transfer "$out/new.sh" tests/tools.sh tests/backup.sh tests/fixes.sh tests/webui.sh tests/dashboard2.sh tests/loginalert.sh tests/events.sh tests/speedtest.sh tests/tunnellinks.sh tests/backupspage.sh tests/dockersites.sh tests/sitespage.sh tests/runner.sh tests/mock_notify.py "$vm:/home/ubuntu/" &&
+    for t in tools backup fixes webui dashboard2 loginalert events speedtest tunnellinks backupspage dockersites sitespage runner; do multipass exec "$vm" -- sudo bash "/home/ubuntu/$t.sh"; done >"$out/$vm.log" 2>&1
     [[ ${KEEP:-no} == yes ]] || multipass delete --purge "$vm" ) &
 done
 wait
