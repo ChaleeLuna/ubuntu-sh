@@ -481,6 +481,7 @@ SMWEB_EOF
     <a href="#more" data-page="more" class="phone-only"><span>More</span></a>
     <a href="#logs" data-page="logs" class="desk-only"><span>Logs</span></a>
     <a href="#network" data-page="network" class="desk-only"><span>Network</span></a>
+    <a href="#websites" data-page="websites" class="desk-only"><span>Websites</span></a>
     <a href="#system" data-page="system" class="desk-only"><span>System</span></a>
     <a href="#backups" data-page="backups" class="desk-only"><span>Backups</span></a>
     <a href="#config" data-page="config" class="desk-only"><span>Config</span></a>
@@ -759,6 +760,7 @@ const ICON = {
   network: C9 + "M3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18",
   system: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2",
   backups: "M3 5h18v4H3zM5 9v10h14V9M10 13h4",
+  websites: C9 + "M3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18",
   config: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
   sessions: "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c1-4 4-6 8-6s7 2 8 6",
   account: "M8 15a4 4 0 110-8 4 4 0 010 8zM12 11h9M18 11v3M21 11v2",
@@ -794,13 +796,14 @@ const CARD_ICON = {
   "On SSH now": "terminal", "Security events": "security", "Logs": "logs", "Ports in use": "plug", "Blocked by the firewall": "wall",
   "Disks": "disk", "Processes": "cpu", "Maintenance": "wrench", "Signed in now": "sessions", "Sign-in history": "clock",
   "Your devices": "device", "Change password": "account", "Internet speed": "gauge", "Scheduled jobs": "calendar", "Firewall": "wall",
-  "Access": "lock", "Website setup": "globe", "Docker": "cube", "Databases": "database", "Remote access": "link",
-  "Categories": "archive", "Recent backups": "clock", "Storage": "disk",
+  "Access": "lock", "Docker": "cube", "Databases": "database",
+  "Categories": "archive", "Recent backups": "clock", "Storage": "disk", "Running websites": "globe", "Setup": "wrench",
 };
 const TILE_ICON = {
   "Uptime": "power", "Load": "activity", "Down": "down", "Up": "up", "Server time": "clock", "Reboot": "restart", "Failed services": "failed",
   "Security updates": "security", "Newest backup": "archive", "Certificates": "lock", "All updates": "download", "Automatic updates": "restart", "Ping": "ping",
   "Backups": "archive", "Docker": "cube", "Websites": "globe", "Server settings": "system", "Space used": "disk", "Kept for": "calendar", "Google Drive": "up",
+  "Nginx": "plug", "Cloudflare Tunnel": "link", "Tailscale": "lock",
 };
 
 const state = { page: "overview", timer: null, tabs: {}, filters: {}, data: {}, user: "" };
@@ -858,8 +861,9 @@ const TH_PAGE = {
   containers: "Container ทั้งหมดใน Docker พร้อมสถานะ การใช้ทรัพยากร และ log ล่าสุดของแต่ละตัว",
   security: "เหตุการณ์ด้านความปลอดภัยใน 24 ชั่วโมงล่าสุด: ใครเข้าเครื่อง ใครถูกบล็อก และใครใช้ sudo",
   logs: "Log ของระบบใน 24 ชั่วโมงล่าสุด เรียงจากใหม่ไปเก่า ใช้หาสาเหตุเมื่อมีอะไรผิดปกติ",
-  network: "พอร์ตที่เปิดอยู่ เว็บไซต์ที่ให้บริการ การเชื่อมต่อที่ไฟร์วอลล์บล็อกไว้ และความเร็วอินเทอร์เน็ต",
-  config: "การตั้งค่าของเครื่องแบบดูอย่างเดียว: งานตั้งเวลา ไฟร์วอลล์ การเข้าถึง เว็บไซต์ Docker ฐานข้อมูล และการเข้าจากที่อื่น",
+  network: "พอร์ตที่เปิดอยู่ การเชื่อมต่อที่ไฟร์วอลล์บล็อกไว้ และความเร็วอินเทอร์เน็ต",
+  websites: "เว็บไซต์ที่รันอยู่บนเครื่องนี้ ตอบปกติไหม และเข้ามาทางไหน: Nginx, Cloudflare Tunnel หรือ Tailscale",
+  config: "การตั้งค่าของเครื่องแบบดูอย่างเดียว: งานตั้งเวลา ไฟร์วอลล์ การเข้าถึง Docker และฐานข้อมูล",
   system: "อัปเดต service ที่ล้ม ใบรับรอง SSL ดิสก์ และโปรเซสที่ใช้ทรัพยากรมาก",
   backups: "backup ของแต่ละหมวด ทำล่าสุดเมื่อไร สำเร็จหรือไม่ และเก็บไว้ที่ไหน",
   sessions: "ใครกำลังใช้ dashboard นี้อยู่ และประวัติการล็อกอินทั้งหมด",
@@ -883,6 +887,8 @@ const TH_CARD = {
   "Categories": "backup ล่าสุดของแต่ละหมวด ควรไม่เกิน 1 วัน สีแดงคือตั้งเวลาไว้แต่ยังไม่มี backup เลย",
   "Recent backups": "backup 30 ครั้งล่าสุด อยู่ในหมวดไหน ขนาดเท่าไร และสำเร็จหรือไม่",
   "Storage": "backup เก็บไว้ที่ไหน ใช้พื้นที่เท่าไร และเก็บย้อนหลังกี่วัน",
+  "Running websites": "ทุกเว็บที่เจอ ตอบด้วย HTTP code อะไร ตอบเร็วแค่ไหน และเข้ามาทาง Nginx, Cloudflare หรือ Docker กดชื่อเพื่อเปิดเว็บ",
+  "Setup": "การตั้งค่าของแต่ละช่องทาง: เว็บใน Nginx โดเมนใน Cloudflare Tunnel และเครื่องกับลิงก์ใน Tailscale",
   "Signed in now": "อุปกรณ์ที่ล็อกอิน dashboard อยู่ตอนนี้ \"Remembered\" คือเลือกให้จำไว้ 30 วัน",
   "Sign-in history": "ประวัติการล็อกอิน รหัสผิด และการถูกบล็อกของ dashboard นี้",
   "Your devices": "อุปกรณ์ที่ล็อกอินด้วยบัญชีนี้ ถ้าไม่รู้จักเครื่องไหน ให้กด Sign out แล้วเปลี่ยนรหัสผ่าน",
@@ -891,10 +897,8 @@ const TH_CARD = {
   "Scheduled jobs": "งานที่ตั้งเวลาไว้: งานของ server-manager, cron อื่นๆ และ systemd timer พร้อมเวลารันครั้งล่าสุดและครั้งถัดไป",
   "Firewall": "กฎของไฟร์วอลล์ (ufw) ว่าพอร์ตไหนเปิดให้ใครเข้าได้ ถ้าไฟร์วอลล์ปิด ทุกพอร์ตที่เปิดอยู่จะเข้าถึงได้หมด",
   "Access": "ใครเข้าเครื่องได้และด้วยวิธีไหน: การตั้งค่า SSH, jail ของ fail2ban และบัญชีผู้ใช้บนเครื่อง",
-  "Website setup": "เว็บไซต์ที่ตั้งไว้ใน nginx: ส่งต่อไปที่ไหน และใช้ SSL หรือไม่",
   "Docker": "image, volume และ network ของ Docker พร้อมขนาดที่ใช้บนดิสก์",
   "Databases": "ฐานข้อมูล PostgreSQL บนเครื่องนี้ ขนาด และเจ้าของ",
-  "Remote access": "ช่องทางเข้าเครื่องจากที่อื่น: เครื่องในเครือข่าย Tailscale และโดเมนที่ผ่าน Cloudflare Tunnel",
 };
 const th = (text) => text ? el("p", { class: "th", lang: "th", text }) : "";
 
@@ -961,6 +965,8 @@ const linkCell = (v) => {
   return urls.flatMap((u, i) => [i ? " " : "", el("a", { href: u, target: "_blank", rel: "noopener noreferrer", text: u.slice(8) })]);
 };
 
+const siteLink = (v) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(v || "") ? el("a", { href: "https://" + v, target: "_blank", rel: "noopener noreferrer", text: v }) : null;
+
 function table(id, t, opts = {}) {
   const box = el("div", { class: "tbl" });
   if (!t || !t.columns) { box.append(el("p", { class: "empty", text: "Not collected yet. It appears within a minute after the dashboard starts." })); return box; }
@@ -989,7 +995,7 @@ function table(id, t, opts = {}) {
         const dot = opts.state !== undefined ? stateClass(r[opts.state]) : "";
         return el("li", { class: "cell" + (opts.state === undefined ? " nodot" : "") },
           opts.state !== undefined ? el("span", { class: "cell-dot" + (dot ? " dot-" + dot : "") }) : "",
-          el("div", { class: "cell-main", text: r[mainCol] ?? "" }),
+          mainCol === opts.site && siteLink(r[mainCol]) ? el("div", { class: "cell-main" }, siteLink(r[mainCol])) : el("div", { class: "cell-main", text: r[mainCol] ?? "" }),
           t.columns.map((c, i) => i === mainCol || !r[i] || r[i] === "-" ? "" :
             c === "LINK" && linkCell(r[i]) ? el("div", { class: "cell-sub" }, `${label(c)}: `, linkCell(r[i])) :
             el("div", { class: "cell-sub" + (opts.mono && opts.mono.includes(i) ? " mono" : "") + (i === opts.state && dot ? " state-" + dot : ""), text: i === timeCol ? r[i] : `${label(c)}: ${r[i]}` })));
@@ -998,7 +1004,7 @@ function table(id, t, opts = {}) {
       const head = el("tr", {}, t.columns.map((c) => el("th", { scope: "col", text: label(c) })));
       const body = el("tbody", {}, shown.map((r) => el("tr", {}, t.columns.map((c, i) => {
         const cls = i === timeCol || c === "LAST SEEN" ? "time" : opts.mono && opts.mono.includes(i) ? "mono" : i === opts.state && stateClass(r[i]) ? "state-" + stateClass(r[i]) : "";
-        const links = c === "LINK" ? linkCell(r[i]) : null;
+        const links = c === "LINK" ? linkCell(r[i]) : i === opts.site ? siteLink(r[i]) : null;
         return links ? el("td", { "data-label": label(c), class: cls }, links) : el("td", { "data-label": label(c), class: cls, text: r[i] ?? "" });
       }))));
       wrap.append(el("div", { class: "table-wrap" }, el("table", {}, el("thead", {}, head), body)));
@@ -1024,7 +1030,7 @@ function statusList(rows, empty) {
 const head = (title, sub) => el("div", { class: "page-head" }, el("div", { class: "page-title" }, el("h1", { text: title }), th(TH_PAGE[state.page])),
   sub ? el("span", { class: "page-sub", text: sub }) : "");
 const LOAD_TH = { normal: "ภาระงานปกติ", busy: "เครื่องเริ่มยุ่ง", overloaded: "งานล้นเครื่อง ควรตรวจโปรเซส" };
-const MORE = [["logs", "Logs"], ["network", "Network"], ["system", "System"], ["backups", "Backups"], ["config", "Config"], ["sessions", "Sign-ins"], ["account", "Account"]];
+const MORE = [["logs", "Logs"], ["network", "Network"], ["websites", "Websites"], ["system", "System"], ["backups", "Backups"], ["config", "Config"], ["sessions", "Sign-ins"], ["account", "Account"]];
 const tablesOf = (d) => (d && d.tables) || {};
 // One backup category: red when it is scheduled but has never been made, yellow after 26 hours
 const DAY_PLUS = 93600;
@@ -1116,13 +1122,33 @@ const pages = {
   },
 
   async network() {
-    const [p, w, s, sp] = await Promise.all([load("ports"), load("websites"), load("security"), load("speedtest")]);
+    const [p, s, sp] = await Promise.all([load("ports"), load("security"), load("speedtest")]);
     return [head("Network"), staleNote(p), el("div", { class: "stack" },
       section("Ports in use", p && p.generated, table("ports", p && p.table, { pick: 3 })),
-      section("Websites", w && w.generated, table("websites", w && w.table, { state: 1, pick: -1 })),
       section("Internet speed", [sp && sp.generated, SLOW], speedTiles(sp && sp.latest),
         table("speed", sp && sp.table, { state: 5, pick: -1, empty: "No speed test yet. The first one runs at 04:00, or now from the server-manager menu." })),
       section("Blocked by the firewall", s && s.generated, table("net-fw", tablesOf(s).firewall, { pick: 1, empty: "Nothing was blocked, or firewall logging is off." })))];
+  },
+
+  async websites() {
+    const [w, c] = await Promise.all([load("websites"), load("config")]);
+    const f = (w && w.facts) || {}; const t = tablesOf(c); const rows = (w && w.table && w.table.rows) || [];
+    const up = rows.filter((r) => stateClass(r[1]) === "ok").length;
+    const word = (v) => v ? v.charAt(0).toUpperCase() + v.slice(1) : "-";
+    const NG = { running: "ติดตั้งบนเครื่องและทำงานอยู่", stopped: "ติดตั้งบนเครื่องแต่หยุดทำงาน", "in Docker": "รันใน container ของ Docker", none: "ไม่ได้ใช้ Nginx" };
+    const TU = { connected: "เชื่อมต่อกับ Cloudflare อยู่", "not connected": "ตั้งค่าไว้แต่เชื่อมต่อไม่ได้", "in Docker": "cloudflared รันใน container ของ Docker", none: "ยังไม่ได้ตั้งค่า" };
+    const it = (key, lbl, opts) => table("ws-" + key, t[key], opts);
+    return [head("Websites", rows.length ? `${rows.length} website${rows.length === 1 ? "" : "s"}` : ""), staleNote(w), el("div", { class: "stack" }, w && w.facts ? tiles([
+        ["Websites", rows.length ? `${up} of ${rows.length} up` : "None", rows.length ? "เว็บที่ตอบปกติ ถ้าตัวไหนล่มจะเป็นสีแดง" : "ยังไม่เจอเว็บบนเครื่องนี้", up < rows.length ? "bad" : ""],
+        ["Nginx", word(f.nginx), NG[f.nginx] || "", f.nginx === "stopped" ? "bad" : ""],
+        ["Cloudflare Tunnel", word(f.tunnel), TU[f.tunnel] || "", f.tunnel === "not connected" ? "bad" : ""],
+        ["Tailscale", word(f.tailscale), f.tailscale === "online" ? (f.tailscale_name || "ออนไลน์อยู่") : f.tailscale === "offline" ? "ติดตั้งแล้วแต่ไม่ได้เชื่อมต่อ" : "ไม่ได้ติดตั้ง", f.tailscale === "offline" ? "warn" : ""]]) : "",
+        section("Running websites", w && w.generated, table("websites", w && w.table, { state: 1, pick: 7, site: 0, empty: "No websites found. Websites added in the menu, nginx on this server and nginx or cloudflared in Docker show here." })),
+        section("Setup", [c && c.generated, SLOW], segmented("ws-setup", [
+          { key: "nginx", label: "Nginx", render: () => it("sites", { pick: 1, site: 0, empty: "No Nginx websites." }) },
+          { key: "cloudflare", label: "Cloudflare", render: () => it("tunnel", { pick: 2, site: 0, empty: "No Cloudflare Tunnel routes." }) },
+          { key: "tailscale", label: "Tailscale", render: () => el("div", { class: "stack" }, it("ts_serve", { pick: -1, empty: "This server shares nothing through Tailscale." }),
+            it("tailscale", { pick: -1, empty: "Tailscale is not set up." })) }])))];
   },
 
   async config() {
@@ -1140,16 +1166,11 @@ const pages = {
         it("ssh", "SSH", { pick: -1, mono: [1], empty: "SSH settings could not be read." }),
         it("jails", "fail2ban", { pick: -1, empty: "fail2ban is not installed." }),
         it("users", "Users", { pick: -1 })])),
-      el("div", { class: "grid-auto" },
-        section("Website setup", g, table("cfg-sites", t.sites, { pick: 1, empty: "No websites. Add them under Websites in the menu." })),
-        section("Databases", g, table("cfg-db", t.databases, { pick: -1, empty: "No PostgreSQL databases." }))),
+      section("Databases", g, table("cfg-db", t.databases, { pick: -1, empty: "No PostgreSQL databases." })),
       section("Docker", g, segmented("cfg-docker", [
         it("images", "Images", { pick: 0, empty: "No images, or Docker is not installed." }),
         it("volumes", "Volumes", { pick: -1, empty: "No volumes." }),
-        it("networks", "Networks", { pick: 2, empty: "No networks, or Docker is not installed." })])),
-      section("Remote access", g, segmented("cfg-remote", [
-        it("tailscale", "Tailscale", { pick: -1, empty: "Tailscale is not set up." }),
-        it("tunnel", "Cloudflare Tunnel", { pick: -1, empty: "No Cloudflare Tunnel routes." })])))];
+        it("networks", "Networks", { pick: 2, empty: "No networks, or Docker is not installed." })])))];
   },
 
   async system() {

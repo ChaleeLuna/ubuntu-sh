@@ -17,7 +17,7 @@ readonly CF_UNIT="server-manager-tunnel.service"
 readonly CF_METRICS="127.0.0.1:18098"
 CF_API="https://api.cloudflare.com/client/v4"
 
-readonly DOCKER_SITES_CACHE="/run/server-manager-docker-sites"   # "HOST<TAB>SERVICE", renewed every 5 minutes
+readonly DOCKER_SITES_CACHE="/run/server-manager-docker-sites"   # "HOST<TAB>SERVICE<TAB>NGINX", renewed every 5 minutes
 cf_configured() { [[ -n $(conf_get "$CF_CONF" TUNNEL) ]] && have cloudflared; }
 cf_online() { curl -fsS -m 3 "http://$CF_METRICS/ready" >/dev/null 2>&1; }
 # The API token goes through a file descriptor, never through the process list.
@@ -55,18 +55,19 @@ cf_hosts_for_port() { cf_routes | awk -F'\t' -v p="$1" '$2 ~ "^https?://(127\\.0
 # Websites of nginx and cloudflared containers that this tool did not set up.
 # A tunnel made in the Cloudflare dashboard keeps its routes at Cloudflare; cloudflared
 # prints them when it gets them ("Updated to new configuration"), so they come from its log.
-docker_sites_scan() { # "HOST<TAB>SERVICE"; nginx names that no tunnel route has get "-"
+docker_sites_scan() { # "HOST<TAB>SERVICE<TAB>NGINX": the tunnel route ("-" if none), "nginx" if an nginx container serves the name
   have docker && docker info >/dev/null 2>&1 || return 0
   local id img
   { while read -r id img; do
       case $img in
         *cloudflared*) docker logs "$id" </dev/null 2>&1 | grep -F 'Updated to new configuration' | tail -n 1 | sed -n 's/.* config="\(.*\)" version=.*/\1/p' |
-            sed 's/\\"/"/g' | jq -r '.ingress[]? | select(.hostname) | [.hostname, .service] | @tsv' 2>/dev/null ;;
+            sed 's/\\"/"/g' | jq -r '.ingress[]? | select(.hostname) | [.hostname, .service, "-"] | @tsv' 2>/dev/null ;;
         *nginx*|*openresty*) docker exec "$id" nginx -T </dev/null 2>/dev/null | sed -n 's/^[[:space:]]*server_name[[:space:]]\+\([^;]*\);.*/\1/p' | tr ' ' '\n' |
-            grep -E '^[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$' | sed 's/$/\t-/' ;;
+            grep -E '^[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$' | sed 's/$/\t-\tnginx/' ;;
       esac
     done < <(docker ps --format '{{.ID}} {{.Image}}' 2>/dev/null)
-  } | sort -t $'\t' -k2,2r | awk -F'\t' '!s[$1]++'
+  } | awk -F'\t' '{ if (!($1 in svc)) { name[++k] = $1; svc[$1] = "-" } if ($3 == "nginx") ng[$1] = 1; else if (svc[$1] == "-") svc[$1] = $2 }
+      END { for (i = 1; i <= k; i++) { h = name[i]; print h "\t" svc[h] "\t" (ng[h] ? "nginx" : "-") } }'
   return 0     # a container without names is not an error
 }
 docker_sites() {
@@ -74,7 +75,7 @@ docker_sites() {
   if [[ ! -f $f ]] || (( EPOCHSECONDS - $(stat -c %Y "$f") > 300 )); then ( umask 077; docker_sites_scan >"$f.tmp" ) && mv -f "$f.tmp" "$f"; fi
   cat "$f" 2>/dev/null; return 0
 }
-docker_cf_routes() { docker_sites | awk -F'\t' '$2 != "-"'; }
+docker_cf_routes() { docker_sites | awk -F'\t' '$2 != "-" && $2 != "" { print $1 "\t" $2 }'; }
 
 # "PORT<TAB>HOST" for each published name that ends at a port of this server,
 # directly or through a managed Nginx site that forwards to that port

@@ -77,12 +77,35 @@ web_top() {
   ps -eo comm,user:16,pcpu,rss,pid --sort=-pcpu --no-headers | head -n 40 | awk '{ printf "%s\t%s\t%s%%\t%d MB\t%s\n", $1, $2, $3, $4 / 1024, $5 }' |
     WEB_KEEP_ORDER=yes tsv_table PROCESS USER CPU MEMORY PID | jq -c '{generated: now | floor, table: .}' | web_put top
 }
+site_via() { # name -> how visitors reach it
+  local f="$SITES_DIR/$1.conf" s
+  if [[ -f $f ]]; then if [[ $(conf_get "$f" TUNNEL) == yes ]]; then echo "Nginx, Cloudflare"; else echo Nginx; fi; return; fi
+  cf_routes | cut -f1 | grep -qxF -- "$1" && { echo Cloudflare; return; }
+  s=$(docker_sites | awk -F'\t' -v h="$1" '$1 == h { print $2; exit }')
+  if [[ -n $s ]]; then if [[ $s == - ]]; then echo "Docker nginx"; else echo "Docker, Cloudflare"; fi; return; fi
+  echo Nginx
+}
+site_facts() { # the tiles of the Websites page, as JSON
+  local ng tu ts=none tn="" imgs j
+  imgs=$(docker ps --format '{{.Image}}' 2>/dev/null)
+  if have nginx; then if systemctl is-active --quiet nginx; then ng=running; else ng=stopped; fi
+  elif grep -qE 'nginx|openresty' <<<"$imgs"; then ng="in Docker"; else ng=none; fi
+  if cf_configured; then if cf_online; then tu=connected; else tu="not connected"; fi
+  elif grep -q cloudflared <<<"$imgs"; then tu="in Docker"; else tu=none; fi
+  if have tailscale; then
+    j=$(tailscale status --json 2>/dev/null)
+    if [[ $(jq -r '.BackendState // ""' <<<"$j" 2>/dev/null) == Running ]]; then ts=online; tn=$(jq -r '(.Self.DNSName // "" | rtrimstr(".")) as $d | if $d == "" then (.Self.HostName // "") else $d end' <<<"$j"); else ts=offline; fi
+  fi
+  jq -n -c --arg ng "$ng" --arg tu "$tu" --arg ts "$ts" --arg tn "$tn" '{nginx: $ng, tunnel: $tu, tailscale: $ts, tailscale_name: (if $tn == "" then null else $tn end)}'
+}
 web_net() {
   port_summary | while read -r port p svc e; do printf '%s\t%s\t%s\t%s\n' "$port" "$p" "$svc" "$(exposure_text "$e")"; done |
     WEB_KEEP_ORDER=yes tsv_table PORT PROTOCOL "USED BY" "REACHABLE FROM" | jq -c '{generated: now | floor, table: .}' | web_put ports
   { if have nginx || [[ -s $CF_ROUTES || -n $(docker_sites) ]]; then LIVE_DIR=$(mktemp -d) && { collect_sites; rm -rf "${LIVE_DIR:?}"; LIVE_DIR=""; }; fi; } |
     awk '{ print $1 "\t" $2 "\t" $3 "\t" ($4 == "-" ? "-" : $4 " days") "\t" $5 "\t" $6 "\t" $7 }' |
-    WEB_KEEP_ORDER=yes tsv_table WEBSITE HTTP "ANSWER TIME" CERTIFICATE "REQUESTS/MIN" 4XX 5XX | jq -c '{generated: now | floor, table: .}' | web_put websites
+    while IFS=$'\t' read -r d rest; do printf '%s\t%s\t%s\n' "$d" "$rest" "$(site_via "$d")"; done |
+    WEB_KEEP_ORDER=yes tsv_table WEBSITE HTTP "ANSWER TIME" CERTIFICATE "REQUESTS/MIN" 4XX 5XX VIA |
+    jq -c --argjson f "$(site_facts)" '{generated: now | floor, facts: $f, table: .}' | web_put websites
   alert_checks | grep -v '^!' | cut -f2 | jq -R -s -c '{generated: now | floor, items: (split("\n") | map(select(length > 0)))}' | web_put problems
 }
 web_security() { # tables of the last 24 hours, built in files and joined at the end
@@ -261,7 +284,7 @@ web_config() {
   cfg_ssh | WEB_KEEP_ORDER=yes tsv_table SETTING VALUE >"$d/ssh"
   cfg_jails | WEB_KEEP_ORDER=yes tsv_table JAIL BANNED "FAILED NOW" BANTIME MAXRETRY >"$d/jails"
   cfg_users | WEB_KEEP_ORDER=yes tsv_table USER UID GROUPS SHELL "LAST LOGIN" >"$d/users"
-  cfg_sites | WEB_KEEP_ORDER=yes tsv_table WEBSITE TYPE TARGET SSL >"$d/sites"
+  { cfg_sites; docker_sites | awk -F'\t' '$3 == "nginx" { print $1 "\tin Docker\t-\t-" }'; } | awk -F'\t' '!s[$1]++' | WEB_KEEP_ORDER=yes tsv_table WEBSITE TYPE TARGET SSL >"$d/sites"
   { have docker && docker info >/dev/null 2>&1 && docker images --format '{{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}'; } | WEB_KEEP_ORDER=yes tsv_table REPOSITORY TAG SIZE CREATED >"$d/images"
   { have docker && docker info >/dev/null 2>&1 && docker volume ls --format '{{.Name}}\t{{.Driver}}' | while IFS=$'\t' read -r f s; do
       printf '%s\t%s\t%s\n' "$f" "$s" "$(du -sh "/var/lib/docker/volumes/$f/_data" 2>/dev/null | cut -f1)"; done; } | WEB_KEEP_ORDER=yes tsv_table NAME DRIVER SIZE >"$d/volumes"
@@ -269,13 +292,15 @@ web_config() {
   cfg_databases | WEB_KEEP_ORDER=yes tsv_table DATABASE SIZE OWNER >"$d/databases"
   { have tailscale && tailscale status --json 2>/dev/null | jq -r '([.Self] + [.Peer[]?]) | .[] | [.HostName, (.TailscaleIPs[0] // "-"), (.OS // "-"), (if .Online then "yes" else "no" end)] | join("\t")'; } |
     WEB_KEEP_ORDER=yes tsv_table NAME IP OS ONLINE >"$d/tailscale"
-  { cf_routes; docker_cf_routes; } | awk -F'\t' '!s[$1]++' | WEB_KEEP_ORDER=yes tsv_table HOSTNAME SERVICE >"$d/tunnel"
+  { cf_routes | sed 's/$/\tserver-manager/'; docker_cf_routes | sed 's/$/\tDocker/'; } | awk -F'\t' '!s[$1]++' | WEB_KEEP_ORDER=yes tsv_table HOSTNAME SERVICE SOURCE >"$d/tunnel"
+  { have tailscale && tailscale serve status --json 2>/dev/null | jq -r '.Web // {} | to_entries[] | (.key | sub(":443$"; "")) as $h | .value.Handlers // {} | to_entries[]
+      | ["https://" + $h + .key, (.value.Proxy // .value.Path // .value.Text // "-")] | @tsv'; } | WEB_KEEP_ORDER=yes tsv_table URL TARGET >"$d/ts_serve"
   for f in "$d"/*; do [[ -s $f ]] || echo '{"columns":["-"],"rows":[]}' >"$f"; done
   jq -n -c --arg ufw_state "$( { have ufw && ufw status 2>/dev/null | grep -q '^Status: active' && echo active; } || echo inactive)" \
     '{generated: now | floor, facts: {ufw: $ufw_state}, tables: ($ARGS.named | with_entries(select(.value | type == "array")) | map_values(.[0]))}' \
     --slurpfile jobs "$d/jobs" --slurpfile cron_other "$d/cron_other" --slurpfile timers "$d/timers" --slurpfile ufw "$d/ufw" --slurpfile ssh "$d/ssh" \
     --slurpfile jails "$d/jails" --slurpfile users "$d/users" --slurpfile sites "$d/sites" --slurpfile images "$d/images" --slurpfile volumes "$d/volumes" \
-    --slurpfile networks "$d/networks" --slurpfile databases "$d/databases" --slurpfile tailscale "$d/tailscale" --slurpfile tunnel "$d/tunnel" | web_put config
+    --slurpfile networks "$d/networks" --slurpfile databases "$d/databases" --slurpfile tailscale "$d/tailscale" --slurpfile tunnel "$d/tunnel" --slurpfile ts_serve "$d/ts_serve" | web_put config
   rm -rf "${d:?}"
 }
 web_speed() {

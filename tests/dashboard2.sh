@@ -66,7 +66,7 @@ cols(){ jq -c ".tables.$1.columns" $C; }
 want='{"jobs":["NAME","SCHEDULE","USER","STATE","LAST RUN","RESULT"],"cron_other":["SOURCE","SCHEDULE","USER","COMMAND"],"timers":["TIMER","NEXT","LAST","SERVICE"],
 "ufw":["NUMBER","TO","ACTION","FROM"],"ssh":["SETTING","VALUE"],"jails":["JAIL","BANNED","FAILED NOW","BANTIME","MAXRETRY"],"users":["USER","UID","GROUPS","SHELL","LAST LOGIN"],
 "sites":["WEBSITE","TYPE","TARGET","SSL"],"images":["REPOSITORY","TAG","SIZE","CREATED"],"volumes":["NAME","DRIVER","SIZE"],"networks":["NAME","DRIVER","SCOPE"],
-"databases":["DATABASE","SIZE","OWNER"],"tailscale":["NAME","IP","OS","ONLINE"],"tunnel":["HOSTNAME","SERVICE"]}'
+"databases":["DATABASE","SIZE","OWNER"],"tailscale":["NAME","IP","OS","ONLINE"],"tunnel":["HOSTNAME","SERVICE","SOURCE"],"ts_serve":["URL","TARGET"]}'
 jq -e --argjson w "$want" '.tables | to_entries | map({key, value: .value.columns}) | from_entries == $w' $C >/dev/null && ok "config tables" || bad "config tables" "$(jq -c '.tables | map_values(.columns)' $C | cut -c1-300)"
 jq -e '[.tables.jobs.rows[] | select(.[0] == "t3" and .[1] == "30 3 * * *" and .[5] == "ok")] | length == 1' $C >/dev/null && ok "jobs" || bad "jobs" "$(jq -c .tables.jobs.rows $C)"
 jq -e '(.facts.ufw | IN("active", "inactive")) and ([.tables.ssh.rows[] | .[0]] | index("port") != null) and ([.tables.timers.rows[]] | length > 3)' $C >/dev/null \

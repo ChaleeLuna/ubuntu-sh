@@ -29,10 +29,11 @@ docker run -d --name tl-cf -v "$W/cf.log:/cf.log:ro" local/cloudflared:test sh -
 docker run -d --name tl-nginx -v "$W/site.conf:/etc/nginx/conf.d/default.conf:ro" nginx:alpine >/dev/null
 docker run -d --name tl-api -l com.docker.compose.service=api alpine sleep 900 >/dev/null
 sleep 3
+rm -f "$DOCKER_SITES_CACHE"     # the dashboard's collector may have scanned before the containers started
 
 echo "=== names"
 r=$(docker_sites | sort)
-[[ $r == $'api.example.com\thttp://api:3000\napp.example.com\thttp://tl-nginx:80\nwww.example.com\t-' ]] && ok "docker sites" || bad "docker sites" "$(printf '%q' "$r")"
+[[ $r == $'api.example.com\thttp://api:3000\t-\napp.example.com\thttp://tl-nginx:80\tnginx\nwww.example.com\t-\tnginx' ]] && ok "docker sites" || bad "docker sites" "$(printf '%q' "$r")"
 r=$(docker_cf_routes | cut -f1 | sort | paste -sd' ')
 [[ $r == "api.example.com app.example.com" ]] && ok "docker tunnel routes" || bad "docker tunnel routes" "$r"
 
