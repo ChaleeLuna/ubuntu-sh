@@ -80,7 +80,7 @@ web_top() {
 web_net() {
   port_summary | while read -r port p svc e; do printf '%s\t%s\t%s\t%s\n' "$port" "$p" "$svc" "$(exposure_text "$e")"; done |
     WEB_KEEP_ORDER=yes tsv_table PORT PROTOCOL "USED BY" "REACHABLE FROM" | jq -c '{generated: now | floor, table: .}' | web_put ports
-  { if have nginx || [[ -s $CF_ROUTES ]]; then LIVE_DIR=$(mktemp -d) && { collect_sites; rm -rf "${LIVE_DIR:?}"; LIVE_DIR=""; }; fi; } |
+  { if have nginx || [[ -s $CF_ROUTES || -n $(docker_sites) ]]; then LIVE_DIR=$(mktemp -d) && { collect_sites; rm -rf "${LIVE_DIR:?}"; LIVE_DIR=""; }; fi; } |
     awk '{ print $1 "\t" $2 "\t" $3 "\t" ($4 == "-" ? "-" : $4 " days") "\t" $5 "\t" $6 "\t" $7 }' |
     WEB_KEEP_ORDER=yes tsv_table WEBSITE HTTP "ANSWER TIME" CERTIFICATE "REQUESTS/MIN" 4XX 5XX | jq -c '{generated: now | floor, table: .}' | web_put websites
   alert_checks | grep -v '^!' | cut -f2 | jq -R -s -c '{generated: now | floor, items: (split("\n") | map(select(length > 0)))}' | web_put problems
@@ -269,7 +269,7 @@ web_config() {
   cfg_databases | WEB_KEEP_ORDER=yes tsv_table DATABASE SIZE OWNER >"$d/databases"
   { have tailscale && tailscale status --json 2>/dev/null | jq -r '([.Self] + [.Peer[]?]) | .[] | [.HostName, (.TailscaleIPs[0] // "-"), (.OS // "-"), (if .Online then "yes" else "no" end)] | join("\t")'; } |
     WEB_KEEP_ORDER=yes tsv_table NAME IP OS ONLINE >"$d/tailscale"
-  cf_routes | WEB_KEEP_ORDER=yes tsv_table HOSTNAME SERVICE >"$d/tunnel"
+  { cf_routes; docker_cf_routes; } | awk -F'\t' '!s[$1]++' | WEB_KEEP_ORDER=yes tsv_table HOSTNAME SERVICE >"$d/tunnel"
   for f in "$d"/*; do [[ -s $f ]] || echo '{"columns":["-"],"rows":[]}' >"$f"; done
   jq -n -c --arg ufw_state "$( { have ufw && ufw status 2>/dev/null | grep -q '^Status: active' && echo active; } || echo inactive)" \
     '{generated: now | floor, facts: {ufw: $ufw_state}, tables: ($ARGS.named | with_entries(select(.value | type == "array")) | map_values(.[0]))}' \

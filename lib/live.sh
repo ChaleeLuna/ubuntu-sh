@@ -11,7 +11,7 @@ site_names() { # managed sites, then other names nginx serves
       grep -E '^[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$' | grep -vxF -f <(for d in $(list_sites); do conf_get "$SITES_DIR/$d.conf" ALIASES | tr ' ' '\n'; echo; done | sed '/^$/d'; echo localhost.localdomain); } | awk '!s[$0]++'
 }
 collect_sites() { # "DOMAIN HTTP MS SSLDAYS REQ/MIN 4XX 5XX"
-  local d scheme port r code ms days stats log_f now
+  local d scheme port r code ms days stats log_f now; local -A seen=()
   now=$EPOCHSECONDS
   for d in $(site_names); do
     log_f="/var/log/nginx/$d.access.log"; days=$(cert_days "$d"); scheme=http port=80
@@ -25,7 +25,7 @@ collect_sites() { # "DOMAIN HTTP MS SSLDAYS REQ/MIN 4XX 5XX"
     if [[ -f $SITES_DIR/$d.conf ]]; then
       stats=$(tail -n 20000 "$log_f" 2>/dev/null | awk -F'\t' -v since=$(( now - 60 )) '$1 >= since { n++; if ($4 >= 500) e++; else if ($4 >= 400) f++ } END { printf "%d %d %d", n, f, e }')
     else stats="- - -"; fi
-    echo "$d $code $ms ${days:--} $stats"
+    echo "$d $code $ms ${days:--} $stats"; seen[$d]=1
   done
   # Names that Cloudflare Tunnel sends straight to an app, without Nginx
   while IFS=$'\t' read -r d r; do
@@ -33,8 +33,15 @@ collect_sites() { # "DOMAIN HTTP MS SSLDAYS REQ/MIN 4XX 5XX"
     r=$(curl -sk -m 5 -A "$CHECK_UA" -o /dev/null -w '%{http_code} %{time_total}' "$r/")
     code=${r%% *}; ms=$(awk -v t="${r##* }" 'BEGIN { printf "%dms", t * 1000 }'); [[ $code == 000 ]] && { code=DOWN; ms=-; }
     if ! cf_online; then code=DOWN; fi
-    echo "$d $code $ms - - - -"
+    echo "$d $code $ms - - - -"; seen[$d]=1
   done < <(cf_routes)
+  # Names of nginx and cloudflared in Docker, opened from outside like a visitor would
+  while IFS=$'\t' read -r d _; do
+    [[ -n $d && -z ${seen[$d]:-} ]] || continue
+    r=$(curl -sS -m 8 --doh-url https://cloudflare-dns.com/dns-query -A "$CHECK_UA" -o /dev/null -w '%{http_code} %{time_total}' "https://$d/" 2>/dev/null)
+    code=${r%% *}; ms=$(awk -v t="${r##* }" 'BEGIN { printf "%dms", t * 1000 }'); [[ ${code:-000} == 000 ]] && { code=DOWN; ms=-; }
+    echo "$d $code $ms - - - -"
+  done < <(docker_sites)
 }
 collect_apps() { # "PROJECT RUNNING TOTAL CPU MEMBYTES STATUS"
   docker stats --no-stream --format '{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}' 2>/dev/null >"$LIVE_DIR/stats.tmp"
@@ -49,7 +56,7 @@ live_collector() {
   while [[ -d $LIVE_DIR ]]; do
     port_table >"$LIVE_DIR/ports.tmp" && mv -f "$LIVE_DIR/ports.tmp" "$LIVE_DIR/ports"
     if have docker; then collect_apps >"$LIVE_DIR/apps.tmp" && mv -f "$LIVE_DIR/apps.tmp" "$LIVE_DIR/apps"; fi
-    if { have nginx || [[ -s $CF_ROUTES ]]; } && (( n % 3 == 0 )); then collect_sites >"$LIVE_DIR/sites.tmp" && mv -f "$LIVE_DIR/sites.tmp" "$LIVE_DIR/sites"; fi
+    if { have nginx || [[ -s $CF_ROUTES || -n $(docker_sites) ]]; } && (( n % 3 == 0 )); then collect_sites >"$LIVE_DIR/sites.tmp" && mv -f "$LIVE_DIR/sites.tmp" "$LIVE_DIR/sites"; fi
     n=$((n+1)); sleep 4
   done 2>/dev/null
 }

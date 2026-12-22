@@ -17,6 +17,7 @@ readonly CF_UNIT="server-manager-tunnel.service"
 readonly CF_METRICS="127.0.0.1:18098"
 CF_API="https://api.cloudflare.com/client/v4"
 
+readonly DOCKER_SITES_CACHE="/run/server-manager-docker-sites"   # "HOST<TAB>SERVICE", renewed every 5 minutes
 cf_configured() { [[ -n $(conf_get "$CF_CONF" TUNNEL) ]] && have cloudflared; }
 cf_online() { curl -fsS -m 3 "http://$CF_METRICS/ready" >/dev/null 2>&1; }
 # The API token goes through a file descriptor, never through the process list.
@@ -51,6 +52,30 @@ cf_config() { cf_api GET "$(cf_tunnel_path)/configurations" | jq -c '.config // 
 cf_save_routes() { jq -r '.ingress[]? | select(.hostname) | [.hostname, .service] | @tsv' | awk -F'\t' '!s[$1]++' >"$CF_ROUTES.tmp" && chmod 600 "$CF_ROUTES.tmp" && mv -f "$CF_ROUTES.tmp" "$CF_ROUTES"; }
 cf_routes() { [[ -f $CF_ROUTES ]] && cat "$CF_ROUTES"; return 0; }
 cf_hosts_for_port() { cf_routes | awk -F'\t' -v p="$1" '$2 ~ "^https?://(127\\.0\\.0\\.1|localhost):" p "/?$" { print $1 }'; }
+# Websites of nginx and cloudflared containers that this tool did not set up.
+# A tunnel made in the Cloudflare dashboard keeps its routes at Cloudflare; cloudflared
+# prints them when it gets them ("Updated to new configuration"), so they come from its log.
+docker_sites_scan() { # "HOST<TAB>SERVICE"; nginx names that no tunnel route has get "-"
+  have docker && docker info >/dev/null 2>&1 || return 0
+  local id img
+  { while read -r id img; do
+      case $img in
+        *cloudflared*) docker logs "$id" </dev/null 2>&1 | grep -F 'Updated to new configuration' | tail -n 1 | sed -n 's/.* config="\(.*\)" version=.*/\1/p' |
+            sed 's/\\"/"/g' | jq -r '.ingress[]? | select(.hostname) | [.hostname, .service] | @tsv' 2>/dev/null ;;
+        *nginx*|*openresty*) docker exec "$id" nginx -T </dev/null 2>/dev/null | sed -n 's/^[[:space:]]*server_name[[:space:]]\+\([^;]*\);.*/\1/p' | tr ' ' '\n' |
+            grep -E '^[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$' | sed 's/$/\t-/' ;;
+      esac
+    done < <(docker ps --format '{{.ID}} {{.Image}}' 2>/dev/null)
+  } | sort -t $'\t' -k2,2r | awk -F'\t' '!s[$1]++'
+  return 0     # a container without names is not an error
+}
+docker_sites() {
+  local f=$DOCKER_SITES_CACHE
+  if [[ ! -f $f ]] || (( EPOCHSECONDS - $(stat -c %Y "$f") > 300 )); then ( umask 077; docker_sites_scan >"$f.tmp" ) && mv -f "$f.tmp" "$f"; fi
+  cat "$f" 2>/dev/null; return 0
+}
+docker_cf_routes() { docker_sites | awk -F'\t' '$2 != "-"'; }
+
 # "PORT<TAB>HOST" for each published name that ends at a port of this server,
 # directly or through a managed Nginx site that forwards to that port
 cf_port_links() {
@@ -64,16 +89,21 @@ cf_port_links() {
       done
     fi
     [[ $s =~ ^https?://(127\.0\.0\.1|localhost):([0-9]+)/?$ ]] && printf '%s\t%s\n' "${BASH_REMATCH[2]}" "$h"
-  done < <(cf_routes)
+  done < <(cf_routes; docker_cf_routes)
   return 0
 }
 cf_container_links() { # "CONTAINER<TAB>URL URL..." for the running containers a published name leads to
-  local m; m=$(cf_port_links); [[ -n $m ]] || return 0
-  docker_ports | awk -v m="$m" 'BEGIN { n = split(m, a, "\n"); for (i = 1; i <= n; i++) { split(a[i], f, "\t"); h[f[1]] = h[f[1]] " " f[2] } }
-    $3 == "tcp" && ($2 in h) && !p[$4 SUBSEP $2]++ {
-      if (!c[$4]++) order[++k] = $4
-      n = split(h[$2], x, " "); for (i = 1; i <= n; i++) if (!u[$4 SUBSEP x[i]]++) out[$4] = out[$4] (out[$4] == "" ? "" : " ") "https://" x[i] }
-    END { for (i = 1; i <= k; i++) print order[i] "\t" out[order[i]] }'
+  local m
+  { m=$(cf_port_links)
+    [[ -n $m ]] && docker_ports | awk -v m="$m" 'BEGIN { n = split(m, a, "\n"); for (i = 1; i <= n; i++) { split(a[i], f, "\t"); h[f[1]] = h[f[1]] " " f[2] } }
+      $3 == "tcp" && ($2 in h) { n = split(h[$2], x, " "); for (i = 1; i <= n; i++) print $4 "\t" x[i] }'
+    # cloudflared in Docker reaches other containers by their name or compose service name
+    m=$(docker_cf_routes | awk -F'\t' 'match($2, /^https?:\/\/[A-Za-z0-9_.-]+/) { n = substr($2, RSTART, RLENGTH); sub(/^https?:\/\//, "", n); print n "\t" $1 }')
+    [[ -n $m ]] && docker ps --format '{{.Names}}\t{{.Label "com.docker.compose.service"}}' 2>/dev/null | awk -F'\t' -v m="$m" '
+      BEGIN { n = split(m, a, "\n"); for (i = 1; i <= n; i++) { split(a[i], f, "\t"); h[f[1]] = h[f[1]] " " f[2] } }
+      { for (k = 1; k <= 2; k++) if ($k != "" && ($k in h)) { n = split(h[$k], x, " "); for (i = 1; i <= n; i++) print $1 "\t" x[i] } }'
+  } | awk -F'\t' '!u[$1 SUBSEP $2]++ { if (!c[$1]++) order[++k] = $1; out[$1] = out[$1] (out[$1] == "" ? "" : " ") "https://" $2 }
+      END { for (i = 1; i <= k; i++) print order[i] "\t" out[order[i]] }'
 }
 # Changes one host only. Rules made in the Cloudflare dashboard stay as they are.
 cf_set_route() { # host [service] ; without a service the route is removed
