@@ -15,6 +15,7 @@ ts_epoch() { date -d "${1:0:8} ${1:9:2}:${1:11:2}:${1:13:2}" +%s; }
 local_backups() { local d; for d in "$BACKUP_DIR"/*/; do d=$(basename "$d"); [[ $d =~ $TS_REGEX ]] && echo "$d"; done | sort -r; }
 # File pattern of what a category saves
 scope_files() { case $1 in docker) echo 'vol_*.gpg app_*.gpg' ;; web) echo 'web.tar.gz.gpg' ;; system) echo 'config.tar.gz.gpg' ;; db:*) echo "pg_${1#db:}.dump.gpg" ;; esac; }
+scope_name() { case $1 in docker) echo Docker ;; web) echo Websites ;; system) echo "Server settings" ;; db:*) echo "Database ${1#db:}" ;; all) echo "Whole server" ;; esac; }   # short, for tables
 scope_title() { case $1 in docker) echo "Docker (volumes and app files)" ;; web) echo "Websites (Nginx, certificates, website files)" ;; system) echo "Server settings" ;; db:*) echo "Database ${1#db:}" ;; all) echo "Whole server" ;; esac; }
 backup_has() { # timestamp scope
   local f; for f in $(scope_files "$2"); do compgen -G "$BACKUP_DIR/$1/$f" >/dev/null && return 0; done; return 1

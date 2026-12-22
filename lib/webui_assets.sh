@@ -482,6 +482,7 @@ SMWEB_EOF
     <a href="#logs" data-page="logs" class="desk-only"><span>Logs</span></a>
     <a href="#network" data-page="network" class="desk-only"><span>Network</span></a>
     <a href="#system" data-page="system" class="desk-only"><span>System</span></a>
+    <a href="#backups" data-page="backups" class="desk-only"><span>Backups</span></a>
     <a href="#config" data-page="config" class="desk-only"><span>Config</span></a>
     <a href="#sessions" data-page="sessions" class="desk-only"><span>Sign-ins</span></a>
     <a href="#account" data-page="account" class="desk-only"><span>Account</span></a>
@@ -581,6 +582,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
 .tile-label .ic { width: 15px; height: 15px; stroke-width: 2; }
 .tile-value { font-size: 1.3rem; font-weight: 750; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tile-hint { color: var(--text-2); font-size: .76rem; line-height: 1.4; margin-top: auto; }
+a.tile { color: inherit; text-decoration: none; } a.tile:hover { border-color: var(--accent); }
 .tile.warn { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); } .tile.warn .tile-value { color: var(--warn-text); }
 .tile.bad { border-color: color-mix(in srgb, var(--bad) 55%, var(--border)); } .tile.bad .tile-value { color: var(--bad-text); }
 .stale-note { margin: 0 0 14px; padding: 12px 16px; border-radius: var(--radius-s); border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--border));
@@ -756,6 +758,7 @@ const ICON = {
   logs: "M6 4h12v16H6zM9 8h6M9 12h6M9 16h4",
   network: C9 + "M3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18",
   system: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2",
+  backups: "M3 5h18v4H3zM5 9v10h14V9M10 13h4",
   config: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
   sessions: "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c1-4 4-6 8-6s7 2 8 6",
   account: "M8 15a4 4 0 110-8 4 4 0 010 8zM12 11h9M18 11v3M21 11v2",
@@ -792,10 +795,12 @@ const CARD_ICON = {
   "Disks": "disk", "Processes": "cpu", "Maintenance": "wrench", "Signed in now": "sessions", "Sign-in history": "clock",
   "Your devices": "device", "Change password": "account", "Internet speed": "gauge", "Scheduled jobs": "calendar", "Firewall": "wall",
   "Access": "lock", "Website setup": "globe", "Docker": "cube", "Databases": "database", "Remote access": "link",
+  "Categories": "archive", "Recent backups": "clock", "Storage": "disk",
 };
 const TILE_ICON = {
   "Uptime": "power", "Load": "activity", "Down": "down", "Up": "up", "Server time": "clock", "Reboot": "restart", "Failed services": "failed",
   "Security updates": "security", "Newest backup": "archive", "Certificates": "lock", "All updates": "download", "Automatic updates": "restart", "Ping": "ping",
+  "Backups": "archive", "Docker": "cube", "Websites": "globe", "Server settings": "system", "Space used": "disk", "Kept for": "calendar", "Google Drive": "up",
 };
 
 const state = { page: "overview", timer: null, tabs: {}, filters: {}, data: {}, user: "" };
@@ -855,7 +860,8 @@ const TH_PAGE = {
   logs: "Log ของระบบใน 24 ชั่วโมงล่าสุด เรียงจากใหม่ไปเก่า ใช้หาสาเหตุเมื่อมีอะไรผิดปกติ",
   network: "พอร์ตที่เปิดอยู่ เว็บไซต์ที่ให้บริการ การเชื่อมต่อที่ไฟร์วอลล์บล็อกไว้ และความเร็วอินเทอร์เน็ต",
   config: "การตั้งค่าของเครื่องแบบดูอย่างเดียว: งานตั้งเวลา ไฟร์วอลล์ การเข้าถึง เว็บไซต์ Docker ฐานข้อมูล และการเข้าจากที่อื่น",
-  system: "อัปเดต service ที่ล้ม backup ใบรับรอง SSL ดิสก์ และโปรเซสที่ใช้ทรัพยากรมาก",
+  system: "อัปเดต service ที่ล้ม ใบรับรอง SSL ดิสก์ และโปรเซสที่ใช้ทรัพยากรมาก",
+  backups: "backup ของแต่ละหมวด ทำล่าสุดเมื่อไร สำเร็จหรือไม่ และเก็บไว้ที่ไหน",
   sessions: "ใครกำลังใช้ dashboard นี้อยู่ และประวัติการล็อกอินทั้งหมด",
   more: "หน้าอื่นๆ ของ dashboard",
   account: "บัญชีของคุณ: เปลี่ยนรหัสผ่าน และออกจากระบบบนอุปกรณ์อื่น",
@@ -873,7 +879,10 @@ const TH_CARD = {
   "Blocked by the firewall": "การเชื่อมต่อที่ไฟร์วอลล์ปฏิเสธ ส่วนใหญ่เป็นบอทสแกนพอร์ต ไม่ต้องกังวล",
   "Disks": "พื้นที่และ inode ของแต่ละดิสก์ ถ้าเกิน 90% ควรลบไฟล์หรือขยายดิสก์",
   "Processes": "โปรเซสที่ใช้ CPU มากที่สุด ใช้หาว่าอะไรทำให้เครื่องช้า",
-  "Maintenance": "อัปเดตที่รออยู่ service ที่ล้ม backup ใบรับรอง SSL และประวัติการรีบูต",
+  "Maintenance": "อัปเดตที่รออยู่ service ที่ล้ม ใบรับรอง SSL และประวัติการรีบูต",
+  "Categories": "backup ล่าสุดของแต่ละหมวด ควรไม่เกิน 1 วัน สีแดงคือตั้งเวลาไว้แต่ยังไม่มี backup เลย",
+  "Recent backups": "backup 30 ครั้งล่าสุด อยู่ในหมวดไหน ขนาดเท่าไร และสำเร็จหรือไม่",
+  "Storage": "backup เก็บไว้ที่ไหน ใช้พื้นที่เท่าไร และเก็บย้อนหลังกี่วัน",
   "Signed in now": "อุปกรณ์ที่ล็อกอิน dashboard อยู่ตอนนี้ \"Remembered\" คือเลือกให้จำไว้ 30 วัน",
   "Sign-in history": "ประวัติการล็อกอิน รหัสผิด และการถูกบล็อกของ dashboard นี้",
   "Your devices": "อุปกรณ์ที่ล็อกอินด้วยบัญชีนี้ ถ้าไม่รู้จักเครื่องไหน ให้กด Sign out แล้วเปลี่ยนรหัสผ่าน",
@@ -924,11 +933,11 @@ function ring(kind, pct, value, detail) {
     el("div", { class: "ring-dial" }, dial, el("div", { class: "ring-value" }, pct === null ? "-" : String(value), pct === null ? "" : el("small", { text: "%" }))),
     el("div", { class: "ring-detail", text: detail }));
 }
-// Small cards with one number each; level "warn" or "bad" colours the value. hint is Thai
+// Small cards with one number each; level "warn" or "bad" colours the value. hint is Thai; with href the tile is a link
 function tiles(list) {
-  return el("div", { class: "tiles" }, list.filter(Boolean).map(([name, value, hint, level]) =>
-    el("div", { class: "card tile" + (level ? " " + level : "") },
-      el("span", { class: "tile-label" }, icon(TILE_ICON[name]), name), el("b", { class: "tile-value", text: value ?? "-" }), hint ? el("span", { class: "tile-hint", lang: "th", text: hint }) : "")));
+  return el("div", { class: "tiles" }, list.filter(Boolean).map(([name, value, hint, level, href]) =>
+    el(href ? "a" : "div", { class: "card tile" + (level ? " " + level : ""), href },
+      el("span", { class: "tile-label" }, icon(TILE_ICON[name] || (/^Database /.test(name) ? "database" : "archive")), name), el("b", { class: "tile-value", text: value ?? "-" }), hint ? el("span", { class: "tile-hint", lang: "th", text: hint }) : "")));
 }
 // Several tables under one heading, switched with a segmented control
 function segmented(id, items) {
@@ -1015,8 +1024,17 @@ function statusList(rows, empty) {
 const head = (title, sub) => el("div", { class: "page-head" }, el("div", { class: "page-title" }, el("h1", { text: title }), th(TH_PAGE[state.page])),
   sub ? el("span", { class: "page-sub", text: sub }) : "");
 const LOAD_TH = { normal: "ภาระงานปกติ", busy: "เครื่องเริ่มยุ่ง", overloaded: "งานล้นเครื่อง ควรตรวจโปรเซส" };
-const MORE = [["logs", "Logs"], ["network", "Network"], ["system", "System"], ["config", "Config"], ["sessions", "Sign-ins"], ["account", "Account"]];
+const MORE = [["logs", "Logs"], ["network", "Network"], ["system", "System"], ["backups", "Backups"], ["config", "Config"], ["sessions", "Sign-ins"], ["account", "Account"]];
 const tablesOf = (d) => (d && d.tables) || {};
+// One backup category: red when it is scheduled but has never been made, yellow after 26 hours
+const DAY_PLUS = 93600;
+const bkLevel = (c) => c.last === null ? (c.schedule === "off" ? "" : "bad") : Date.now() / 1000 - c.last > DAY_PLUS ? "warn" : "";
+const bkWhen = (sch) => sch === "off" ? "ไม่ได้ตั้งเวลา backup อัตโนมัติ" : "backup อัตโนมัติ " + sch.replace(/^daily at /, "ทุกวันเวลา ");
+// The category that is most behind: never made first, then the oldest
+function bkWorst(b) {
+  const cats = ((b && b.categories) || []).filter((c) => c.schedule !== "off" || c.last !== null);
+  return cats.sort((x, y) => (x.last ?? -1) - (y.last ?? -1))[0] || null;
+}
 const mbit = (b) => (Math.round(b / 1e5) / 10).toFixed(1) + " Mbit/s";
 function speedTiles(l) {
   if (!l) return tiles([["Down", "-", "ยังไม่เคยวัด จะวัดครั้งแรกตอนตี 4"], ["Up", "-", "ความเร็วอัปโหลด"], ["Ping", "-", "เวลาตอบกลับของเซิร์ฟเวอร์ทดสอบ"]]);
@@ -1027,7 +1045,7 @@ function speedTiles(l) {
 
 const pages = {
   async overview() {
-    const [s, p, d, w, m] = await Promise.all([load("system"), load("problems"), load("docker"), load("websites"), load("maintenance")]);
+    const [s, p, d, w, m, b] = await Promise.all([load("system"), load("problems"), load("docker"), load("websites"), load("maintenance"), load("backups")]);
     const f = (m && m.facts) || {};
     const out = [];
     if (s && !s.missing) {
@@ -1039,7 +1057,7 @@ const pages = {
         ring("mem", memPct, Math.round(memPct), `${human(s.mem.used)} of ${human(s.mem.total)}`),
         ring("disk", root.pct ?? null, root.pct, `${human(root.used)} of ${human(root.size)}`),
         ring("swap", swapPct, Math.round(swapPct), s.swap.total ? `${human(s.swap.used)} of ${human(s.swap.total)}` : "No swap")));
-      const backupAge = f.newest_backup ? Date.now() / 1000 - f.newest_backup : null;
+      const worst = bkWorst(b);
       const cert = f.cert_days_min;
       out.push(tiles([
         ["Uptime", duration(s.uptime), "เปิดเครื่องมานานเท่าไร"],
@@ -1050,8 +1068,9 @@ const pages = {
         ["Reboot", s.reboot ? "Needed" : "Not needed", s.reboot ? "ต้องรีบูตเพื่อให้อัปเดตมีผล" : "ไม่ต้องรีบูต", s.reboot ? "warn" : ""],
         ["Failed services", f.failed_units, "service ที่หยุดทำงานผิดปกติ ควรเป็น 0", Number(f.failed_units) > 0 ? "bad" : ""],
         ["Security updates", f.updates_security, "อัปเดตความปลอดภัยที่ยังไม่ได้ติดตั้ง", Number(f.updates_security) > 0 ? "warn" : ""],
-        ["Newest backup", backupAge === null ? "None" : ago(f.newest_backup), "backup ล่าสุดของเครื่องนี้ ควรไม่เกิน 1 วัน",
-          backupAge === null ? "bad" : backupAge > 93600 ? "warn" : ""],
+        !b || b.missing ? ["Backups", "-", "ยังไม่ได้อ่านข้อมูล backup", "", "#backups"]
+          : worst ? ["Backups", worst.last === null ? "None" : ago(worst.last), `เก่าที่สุดคือ ${worst.name} กดเพื่อดูทุกหมวด`, bkLevel(worst), "#backups"]
+          : ["Backups", "None", "ยังไม่มี backup และไม่ได้ตั้งเวลาไว้", "bad", "#backups"],
         ["Certificates", cert === null || cert === undefined ? "No SSL" : `${cert} days`, "ใบรับรอง SSL ที่จะหมดอายุเร็วที่สุด",
           cert === null || cert === undefined ? "" : cert < 3 ? "bad" : cert < 14 ? "warn" : ""]]));
     }
@@ -1150,8 +1169,21 @@ const pages = {
         section("Disks", sy && sy.generated, table("sys-disks", disks, { pick: -1 })),
         section("Processes", top && top.generated, table("sys-top", t.top, { pick: -1 })),
         section("Maintenance", [m && m.generated, SLOW], segmented("system", [
-          it("updates", "Updates"), it("failed", "Failed services"), it("backups", "Backups", { state: 2 }),
+          it("updates", "Updates"), it("failed", "Failed services"),
           it("certificates", "Certificates"), it("boots", "Reboots"), it("packages", "Installed", { pick: 1 })])))];
+  },
+
+  async backups() {
+    const b = await load("backups"); const g = [b && b.generated, SLOW];
+    const cats = (b && b.categories) || []; const st = (b && b.store) || {};
+    return [head("Backups", st.dir || ""), staleNote(b, SLOW), el("div", { class: "stack" },
+      section("Categories", g, cats.length ? tiles(cats.map((c) => [c.name, c.last === null ? "None" : ago(c.last), bkWhen(c.schedule), bkLevel(c)]))
+        : el("p", { class: "empty", text: "Not collected yet. It appears within 5 minutes after the dashboard starts." })),
+      section("Recent backups", g, table("bk-history", b && b.history, { state: 3, pick: -1, empty: "No backups yet. Make one under Backups in the server-manager menu." })),
+      section("Storage", g, b && b.store ? tiles([
+        ["Space used", human(st.used), "พื้นที่ที่ backup ใช้บนดิสก์ของเครื่องนี้"],
+        ["Kept for", `${st.keep_days} days`, "backup ที่เก่ากว่านี้จะถูกลบ แต่อันล่าสุดของแต่ละหมวดจะเก็บไว้เสมอ"],
+        ["Google Drive", st.gdrive ? "On" : "Off", st.gdrive ? `ส่งสำเนาไปที่ ${st.gdrive} ทุกครั้ง ถ้าส่งไม่สำเร็จจะขึ้นว่า failed` : "เก็บแค่ในเครื่องนี้ ถ้าดิสก์เสีย backup จะหายไปด้วย", st.gdrive ? "" : "warn"]]) : ""))];
   },
 
   async sessions() {

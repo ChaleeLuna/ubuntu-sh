@@ -57,7 +57,7 @@ let cookieHeader = "";
 await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable"); await send("Network.enable");
 await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/data/system*" }, { urlPattern: "*/api/data/docker*" }] });
 
-const pages = ["overview", "containers", "security", "logs", "network", "system", "sessions"];
+const pages = ["overview", "containers", "security", "logs", "network", "system", "backups", "sessions"];
 for (const [tag, w, h, scale, mobile] of [["desk", 1366, 900, 1, false], ["phone", 390, 844, 2, true]]) {
   await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: scale, mobile });
   await send("Network.clearBrowserCookies");
@@ -137,7 +137,7 @@ const tabs = await ev(`[...document.querySelectorAll('.nav a')].filter(a => a.ge
 check("four tabs", JSON.stringify(tabs) === JSON.stringify(["overview", "containers", "security", "more"]), JSON.stringify(tabs));
 await go("more"); await shot("phone-more");
 const moreLinks = await ev(`[...document.querySelectorAll('.more-list a')].map(a => !!(a.querySelector('.th[lang=th]') && a.querySelector('.th').textContent.trim()))`);
-check("more page", moreLinks && moreLinks.length === 6 && moreLinks.every(Boolean), JSON.stringify(moreLinks));
+check("more page", moreLinks && moreLinks.length === 7 && moreLinks.every(Boolean), JSON.stringify(moreLinks));
 const allPages = [...pages, "more", "account"];
 const noThai = [];
 for (const p of allPages) {
@@ -187,12 +187,24 @@ await go("config"); await sleep(8000); await shot("desk-config");
 const cfg = await ev(`(() => { const c = [...document.querySelectorAll('#main .card')]; return { page: location.hash, n: c.length,
   thai: c.every(x => { const t = x.querySelector('.card-head .th[lang=th]'); return t && t.textContent.trim(); }), missing: /Not collected/.test(document.querySelector('#main').textContent) }; })()`);
 check("config page", cfg.page === "#config" && cfg.n >= 7 && cfg.thai && !cfg.missing, JSON.stringify(cfg));
+await go("backups"); await sleep(1500); await shot("desk-backups");
+const bk = await ev(`(() => { const c = [...document.querySelectorAll('#main .card-head h2')].map(h => h.textContent);
+  const cat = [...document.querySelectorAll('#main .card')].find(x => x.querySelector('h2')?.textContent === 'Categories');
+  return { cards: c, cats: cat ? [...cat.querySelectorAll('.tile-label')].map(t => t.textContent) : [], missing: /Not collected|No data yet/.test(document.querySelector('#main').textContent) }; })()`);
+check("backups page", JSON.stringify(bk.cards) === '["Categories","Recent backups","Storage"]' && bk.cats.slice(0, 3).join() === "Docker,Websites,Server settings" && !bk.missing, JSON.stringify(bk));
+await go("system");
+const sysBk = await ev(`!!document.querySelector('.segmented button[data-key="backups"]')`);
+check("backups left the system page", !sysBk);
+await go("overview");
+const bkTile = await ev(`(() => { const t = [...document.querySelectorAll('.tile')].find(x => x.querySelector('.tile-label')?.textContent === 'Backups');
+  return t ? { tag: t.tagName, href: t.getAttribute('href'), hint: t.querySelector('.tile-hint')?.textContent } : null; })()`);
+check("overview backup tile", bkTile && bkTile.tag === "A" && bkTile.href === "#backups" && bkTile.hint, JSON.stringify(bkTile));
 await go("network"); await shot("desk-network");
 const speed = await ev(`(() => { const h = [...document.querySelectorAll('.card-head h2')].find(x => x.textContent === 'Internet speed'); const c = h && h.closest('.card'); return c ? c.querySelectorAll('.tile').length : -1; })()`);
 check("speed card", speed === 3, String(speed));
 await ev(`[...document.querySelectorAll('.card-head h2')].find(x => x.textContent === 'Internet speed')?.closest('.card').scrollIntoView(); 1`); await sleep(300); await shot("desk-speed");
 const noIcon = [];
-for (const p of ["overview", "containers", "security", "logs", "network", "system", "sessions", "config", "account"]) {
+for (const p of ["overview", "containers", "security", "logs", "network", "system", "backups", "sessions", "config", "account"]) {
   await go(p);
   const m = await ev(`[...document.querySelectorAll('.nav a, .card-head, .tile')].filter(x => !x.querySelector('svg')).map(x => x.textContent.trim().slice(0, 30))`);
   if (m.length) noIcon.push(p + ": " + m.join(", "));

@@ -144,24 +144,45 @@ web_maintenance() {
   apt list --upgradable 2>/dev/null | grep / | awk '{ split($1, p, "/"); old = $0; sub(/.*from: /, "", old); sub(/\]$/, "", old); print p[1] "\t" $2 "\t" old "\t" p[2] }' |
     WEB_KEEP_ORDER=yes tsv_table PACKAGE NEW CURRENT SOURCE >"$d/updates"
   systemctl list-units --state=failed --no-legend --plain 2>/dev/null | awk '{ u = $1; $1 = $2 = $3 = $4 = ""; sub(/^ +/, ""); print u "\t" $0 }' | WEB_KEEP_ORDER=yes tsv_table SERVICE DESCRIPTION >"$d/failed"
-  { for s in docker web system; do
-      b=$(latest_scope_backup "$s"); [[ -n $b ]] && ts_epoch "$b" >>"$d/epochs"; printf '%s\t%s\t%s\t%s\n' "$(scope_title "$s")" "${b:+$(ts_text "$b")}" "$( [[ -n $b ]] && (( EPOCHSECONDS - $(ts_epoch "$b") < 93600 )) && echo ok || echo "${b:+old}${b:-none}")" "$(schedule_text "$s")"
-    done
-    while read -r s _; do b=$(db_backups "$s" | head -n 1); [[ -n $b ]] && ts_epoch "$b" >>"$d/epochs"; printf '%s\t%s\t%s\t%s\n' "Database $s" "${b:+$(ts_text "$b")}" "$( [[ -n $b ]] && (( EPOCHSECONDS - $(ts_epoch "$b") < 93600 )) && echo ok || echo "${b:+old}${b:-none}")" "daily at $(pg_auto_time "$s")"; done < <(pg_auto_list)
-  } | WEB_KEEP_ORDER=yes tsv_table BACKUP "LAST ONE" STATE SCHEDULE >"$d/backups"
   for s in $(list_sites); do [[ $(conf_get "$SITES_DIR/$s.conf" SSL) == yes ]] && b=$(cert_days "$s") && [[ -n $b ]] && echo "$b" >>"$d/certdays" && printf '%s\t%s\n' "$s" "$b days left"; done | WEB_KEEP_ORDER=yes tsv_table WEBSITE CERTIFICATE >"$d/certificates"
-  # Facts for the tiles: newest backup (epoch) and the certificate that ends first (days); null when there is none
-  local newest certmin
-  newest=$(sort -n "$d/epochs" 2>/dev/null | tail -n 1); certmin=$(sort -n "$d/certdays" 2>/dev/null | head -n 1); rm -f "$d/epochs" "$d/certdays"
+  # Fact for the tiles: the certificate that ends first (days); null when there is none
+  local certmin
+  certmin=$(sort -n "$d/certdays" 2>/dev/null | head -n 1); rm -f "$d/certdays"
   journalctl --list-boots --no-pager 2>/dev/null | awk 'NR > 1 { print $1 "\t" $4 " " $5 "\t" $8 " " $9 }' | tail -n 20 | tsv_table BOOT STARTED "LAST ENTRY" >"$d/boots"
   log_period() { echo "30 days"; }; package_rows | tsv_table TIME ACTION BY PACKAGES >"$d/packages"
   for f in "$d"/*; do [[ -s $f ]] || echo '{"columns":["-"],"rows":[]}' >"$f"; done
   jq -n -c --arg os "$(os_value PRETTY_NAME)" --arg us "$(pending_updates security)" --arg ua "$(pending_updates)" \
     --arg auto "$(auto_updates_on && echo on || echo off)" --arg fu "$(systemctl list-units --state=failed --no-legend 2>/dev/null | grep -c .)" \
-    --argjson newest "${newest:-null}" --argjson certmin "${certmin:-null}" \
-    '{generated: now | floor, facts: {os: $os, updates_security: $us, updates_total: $ua, auto_updates: $auto, failed_units: $fu, newest_backup: $newest, cert_days_min: $certmin}, tables: ($ARGS.named | with_entries(select(.value | type == "array")) | map_values(.[0]))}' \
-    --slurpfile updates "$d/updates" --slurpfile failed "$d/failed" --slurpfile backups "$d/backups" --slurpfile certificates "$d/certificates" \
+    --argjson certmin "${certmin:-null}" \
+    '{generated: now | floor, facts: {os: $os, updates_security: $us, updates_total: $ua, auto_updates: $auto, failed_units: $fu, cert_days_min: $certmin}, tables: ($ARGS.named | with_entries(select(.value | type == "array")) | map_values(.[0]))}' \
+    --slurpfile updates "$d/updates" --slurpfile failed "$d/failed" --slurpfile certificates "$d/certificates" \
     --slurpfile boots "$d/boots" --slurpfile packages "$d/packages" | web_put maintenance
+  rm -rf "${d:?}"
+}
+# --- backups: each category, the last 30 backups and where they are kept ----------
+web_backups() {
+  local d s t b ts f res c n=0 running=no used gd; local -a w
+  d=$(mktemp -d) || return 1
+  { for s in docker web system; do b=$(latest_scope_backup "$s"); printf '%s\t%s\t%s\n' "$(scope_name "$s")" "${b:+$(ts_epoch "$b")}" "$(schedule_text "$s")"; done
+    while read -r s t; do b=$(db_backups "$s" | head -n 1); printf 'Database %s\t%s\tdaily at %s\n' "$s" "${b:+$(ts_epoch "$b")}" "$t"; done < <(pg_auto_list)
+  } | jq -R -s -c '[split("\n")[] | select(length > 0) | split("\t") | {name: .[0], last: (if .[1] == "" then null else (.[1] | tonumber) end), schedule: .[2]}]' >"$d/cats"
+  # A backup that is still being written holds the lock and carries the FAILED marker until it ends
+  flock -n /run/lock/server-manager-backup.lock true 2>/dev/null || running=yes
+  for ts in $(local_backups | head -n 30); do
+    w=(); for s in docker web system; do backup_has "$ts" "$s" && w+=("$(scope_name "$s")"); done
+    for f in "$BACKUP_DIR/$ts"/pg_*.dump.gpg; do [[ -e $f ]] && { f=${f##*/pg_}; w+=("Database ${f%.dump.gpg}"); }; done
+    [[ -e $BACKUP_DIR/$ts/aptpg_all.sql.gpg ]] && w+=("PostgreSQL (apt)")
+    c=""; for f in "${w[@]}"; do c+="${c:+, }$f"; done
+    if [[ ! -f $BACKUP_DIR/$ts/FAILED ]]; then res=ok
+    elif (( n == 0 )) && [[ $running == yes ]]; then res=running
+    else res="failed: $(head -n 1 "$BACKUP_DIR/$ts/FAILED")"; fi
+    printf '%s\t%s\t%s\t%s\n' "$(ts_text "$ts")" "${c:--}" "$(du -sh "$BACKUP_DIR/$ts" | cut -f1)" "$res"; n=$((n + 1))
+  done | WEB_KEEP_ORDER=yes tsv_table TIME CONTENTS SIZE RESULT >"$d/history"
+  [[ -s $d/history ]] || echo '{"columns":["TIME","CONTENTS","SIZE","RESULT"],"rows":[]}' >"$d/history"
+  used=$(du -sb "$BACKUP_DIR" 2>/dev/null | cut -f1); gd=$(remote_base)
+  jq -n -c --slurpfile cats "$d/cats" --slurpfile history "$d/history" --arg dir "$BACKUP_DIR" --argjson used "${used:-0}" \
+    --argjson keep "$(conf_get "$BACKUP_CONF" KEEP_DAYS 7)" --arg gd "$gd" \
+    '{generated: now | floor, categories: $cats[0], history: $history[0], store: {dir: $dir, used: $used, keep_days: $keep, gdrive: (if $gd == "" then null else $gd end)}}' | web_put backups
   rm -rf "${d:?}"
 }
 # --- config: the server's setup, read only, every 5 minutes -----------------------
@@ -270,7 +291,7 @@ web_collect() { # runs as a service: system, containers and processes every 5 s;
     web_sys
     web_docker; web_top
     if (( n % 3 == 0 )) && ! kill -0 "$slow" 2>/dev/null; then ( web_net; web_security; web_logs ) & slow=$!; fi
-    if (( n % 60 == 0 )) && ! kill -0 "$daily" 2>/dev/null; then ( web_maintenance; web_config; web_speed ) & daily=$!; fi
+    if (( n % 60 == 0 )) && ! kill -0 "$daily" 2>/dev/null; then ( web_maintenance; web_backups; web_config; web_speed ) & daily=$!; fi
     n=$((n + 1)); sleep 5
   done
 }

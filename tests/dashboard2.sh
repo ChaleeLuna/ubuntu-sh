@@ -45,7 +45,7 @@ D=$WEB_DIR/data
 jq -e '.uptime | type == "number" and . > 0' $D/system.json >/dev/null && ok "system uptime" || bad "system uptime"
 jq -e '.load_verdict | IN("normal", "busy", "overloaded")' $D/system.json >/dev/null && ok "load verdict" || bad "load verdict" "$(jq -c .load_verdict $D/system.json)"
 jq -e '[.disks[] | .inodes_pct] | any(type == "number")' $D/system.json >/dev/null && ok "inodes" || bad "inodes" "$(jq -c '.disks[0]' $D/system.json)"
-jq -e '.facts | has("newest_backup") and has("cert_days_min")' $D/maintenance.json >/dev/null && ok "maintenance facts" || bad "maintenance facts" "$(jq -c .facts $D/maintenance.json)"
+jq -e '.facts | has("cert_days_min")' $D/maintenance.json >/dev/null && ok "maintenance facts" || bad "maintenance facts" "$(jq -c .facts $D/maintenance.json)"
 jq -e '.tables.ssh_now.columns == ["USER", "FROM", "SINCE"] and ([.tables.ssh_now.rows[] | select(.[0] == "t1")] | length >= 1)' $D/security.json >/dev/null \
   && ok "ssh now" || bad "ssh now" "$(jq -c .tables.ssh_now $D/security.json)"
 docker inspect crashy >/dev/null 2>&1 || docker run -d --name crashy --restart on-failure:2 alpine sh -c 'exit 3' >/dev/null 2>&1; sleep 5; web_docker
