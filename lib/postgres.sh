@@ -230,7 +230,7 @@ menu_postgres() {
   while c=$(ui_menu "Database Management (PostgreSQL)" "Version $(pg_version), running in Docker, port $(pg_port)" \
       status "Databases and connected apps" create "Create database and user" passwd "New random password for a user" \
       backup "Back up a database now" autobackup "Automatic backup, for each database" restore "Restore a database" gdrive "Google Drive (rclone) for backups" bsettings "Backup settings: days kept, encryption key" web "Browse the database in a web page (Adminer)" \
-      connect "Connect an app to the database" disconnect "Disconnect an app" shell "Open SQL shell" logs "Show logs" port "Change the port" \
+      connect "Connect an app to the database" dbtest "Test an app's database connection" disconnect "Disconnect an app" shell "Open SQL shell" logs "Show logs" port "Change the port" \
       drop "Delete a database" dropuser "Delete a user" update "Install the latest minor version" restart "Restart PostgreSQL" uninstall "Uninstall PostgreSQL"); do
     case $c in
       status) pg_report | ui_text "PostgreSQL" ;;
@@ -249,6 +249,7 @@ menu_postgres() {
       bsettings) menu_backup_settings ;;
       connect) d=$(pick_pg_app no "Which app needs the database? Its containers are recreated.") && run_screen "Connect $d" do_pg_connect_app "$d" &&
           ui_msg "Connected" "$d can now reach the database at  postgres:5432\n\nPut the connection URL into its .env file:\n  App Management > Manage an app > $d > Edit environment" ;;
+      dbtest) wizard_dbtest ;;
       disconnect) d=$(pick_pg_app yes "Which app should lose database access? Its containers are recreated.") && run_screen "Disconnect $d" do_pg_disconnect_app "$d" ;;
       shell) clear; echo "Type \\q to leave."; docker exec -it -u postgres "$PG_BOX" psql </dev/tty ;;
       logs) docker logs --tail 200 "$PG_BOX" 2>&1 | tr -d '\000-\010\013-\037' | ui_text "PostgreSQL logs" ;;

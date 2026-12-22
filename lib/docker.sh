@@ -155,13 +155,14 @@ menu_app() { # app ; admin view
   while l=$(app_links "$a"); c=$(ui_menu "App: $a" "Status: $(project_state "$a")${l:+\nLink: $l}" \
       logs "Show logs" status "Show containers" start "Start" stop "Stop" restart "Restart" \
       redeploy "Pull new image and redeploy" compose "Edit compose file" env "Edit environment (.env)" \
-      remove "Uninstall"); do
+      dbtest "Test database connection" remove "Uninstall"); do
     case $c in
       logs|status) clear; app_action "$c" "$a" 2>&1 | ui_text "$a: $c" ;;
       stop) ui_yesno "Stop" "Stop $a?" && run_screen "Stop $a" app_action stop "$a" ;;
       start|restart|redeploy) run_screen "${c^} $a" app_action "$c" "$a" ;;
       compose) edit_app_file "$a" "$(basename "$(compose_file "$APPS_DIR/$a")")" ;;
       env) edit_app_file "$a" .env ;;
+      dbtest) wizard_dbtest "$a" ;;
       remove) wizard_uninstall app "$a" && return ;;
     esac
   done
