@@ -945,6 +945,13 @@ function segmented(id, items) {
   return el("div", {}, bar, panel);
 }
 // Table with filters; on phones the rows are list cells. t = {columns, rows}, newest first
+// A LINK cell holds "https://host https://host"; anything else stays plain text
+const linkCell = (v) => {
+  const urls = String(v || "").split(" ").filter(Boolean);
+  if (!urls.length || !urls.every((u) => /^https:\/\/[a-z0-9.-]+$/i.test(u))) return null;
+  return urls.flatMap((u, i) => [i ? " " : "", el("a", { href: u, target: "_blank", rel: "noopener noreferrer", text: u.slice(8) })]);
+};
+
 function table(id, t, opts = {}) {
   const box = el("div", { class: "tbl" });
   if (!t || !t.columns) { box.append(el("p", { class: "empty", text: "Not collected yet. It appears within a minute after the dashboard starts." })); return box; }
@@ -975,13 +982,15 @@ function table(id, t, opts = {}) {
           opts.state !== undefined ? el("span", { class: "cell-dot" + (dot ? " dot-" + dot : "") }) : "",
           el("div", { class: "cell-main", text: r[mainCol] ?? "" }),
           t.columns.map((c, i) => i === mainCol || !r[i] || r[i] === "-" ? "" :
+            c === "LINK" && linkCell(r[i]) ? el("div", { class: "cell-sub" }, `${label(c)}: `, linkCell(r[i])) :
             el("div", { class: "cell-sub" + (opts.mono && opts.mono.includes(i) ? " mono" : "") + (i === opts.state && dot ? " state-" + dot : ""), text: i === timeCol ? r[i] : `${label(c)}: ${r[i]}` })));
       })));
     } else {
       const head = el("tr", {}, t.columns.map((c) => el("th", { scope: "col", text: label(c) })));
       const body = el("tbody", {}, shown.map((r) => el("tr", {}, t.columns.map((c, i) => {
         const cls = i === timeCol || c === "LAST SEEN" ? "time" : opts.mono && opts.mono.includes(i) ? "mono" : i === opts.state && stateClass(r[i]) ? "state-" + stateClass(r[i]) : "";
-        return el("td", { "data-label": label(c), class: cls, text: r[i] ?? "" });
+        const links = c === "LINK" ? linkCell(r[i]) : null;
+        return links ? el("td", { "data-label": label(c), class: cls }, links) : el("td", { "data-label": label(c), class: cls, text: r[i] ?? "" });
       }))));
       wrap.append(el("div", { class: "table-wrap" }, el("table", {}, el("thead", {}, head), body)));
     }

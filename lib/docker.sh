@@ -44,6 +44,11 @@ app_list() {
   for a in $(list_apps); do printf '%-24s %s\n' "$a" "$(project_state "$a")"; done
 }
 # Waits until containers settle; fails on crash loops and failed health checks.
+app_links() { # compose project -> the Cloudflare Tunnel URLs of its containers, on one line
+  local c; c=$(docker ps -a --filter "label=com.docker.compose.project=$1" --format '{{.Names}}' 2>/dev/null); [[ -n $c ]] || return 0
+  cf_container_links | awk -F'\t' -v c="$c" 'BEGIN { n = split(c, a, "\n"); for (i = 1; i <= n; i++) w[a[i]] = 1 } $1 in w { print $2 }' |
+    tr ' ' '\n' | awk 'NF && !s[$0]++' | paste -sd' '
+}
 app_wait_healthy() { # compose project
   local i s=""
   for (( i = 0; i < 45; i++ )); do
@@ -146,8 +151,8 @@ wizard_add_app() {
   ui_yesno "Start" "Start $n now?" yes && run_screen "Start $n" app_action redeploy "$n"
 }
 menu_app() { # app ; admin view
-  local a=$1 c
-  while c=$(ui_menu "App: $a" "Status: $(project_state "$a")" \
+  local a=$1 c l
+  while l=$(app_links "$a"); c=$(ui_menu "App: $a" "Status: $(project_state "$a")${l:+\nLink: $l}" \
       logs "Show logs" status "Show containers" start "Start" stop "Stop" restart "Restart" \
       redeploy "Pull new image and redeploy" compose "Edit compose file" env "Edit environment (.env)" \
       remove "Uninstall"); do

@@ -25,7 +25,7 @@ for (let i = 0; i < 60 && !ws; i++) {
   if (!ws) await sleep(250);
 }
 await opened;
-let seq = 0; const pending = {}; const errors = []; const requests = []; let fakeStale = false;
+let seq = 0; const pending = {}; const errors = []; const requests = []; let fakeStale = false; let fakeLink = false;
 ws.addEventListener("message", async (e) => {
   const m = JSON.parse(e.data);
   if (m.id && pending[m.id]) { pending[m.id](m); delete pending[m.id]; return; }
@@ -39,6 +39,12 @@ ws.addEventListener("message", async (e) => {
       const r = await fetch(m.params.request.url.replace(/^http:\/\/localhost/, "http://127.0.0.1"), { headers: { Cookie: cookieHeader } });
       const j = await r.json(); j.generated -= 600;
       send("Fetch.fulfillRequest", { requestId: id, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(j)).toString("base64") });
+    } else if (fakeLink && m.params.request.url.includes("/api/data/docker")) {
+      // two links on the first container, a value that must never become a link on the second
+      const r = await fetch(m.params.request.url.replace(/^http:\/\/localhost/, "http://127.0.0.1"), { headers: { Cookie: cookieHeader } });
+      const j = await r.json(); const li = j.table.columns.indexOf("LINK");
+      if (li >= 0) { j.table.rows[0][li] = "https://a.example.com https://b.example.com"; j.table.rows[1][li] = "javascript:alert(1)"; }
+      send("Fetch.fulfillRequest", { requestId: id, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(j)).toString("base64") });
     } else send("Fetch.continueRequest", { requestId: id });
   }
 });
@@ -49,7 +55,7 @@ const go = async (page) => { await ev(`location.hash = '#${page}'; 1`); await sl
 let cookieHeader = "";
 
 await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable"); await send("Network.enable");
-await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/data/system*" }] });
+await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/data/system*" }, { urlPattern: "*/api/data/docker*" }] });
 
 const pages = ["overview", "containers", "security", "logs", "network", "system", "sessions"];
 for (const [tag, w, h, scale, mobile] of [["desk", 1366, 900, 1, false], ["phone", 390, 844, 2, true]]) {
@@ -209,6 +215,18 @@ const icon = await ev(`(async () => { const out = {}; for (const [rel, type] of 
       out.icons = (await Promise.all((m.icons || []).map(async (i) => (await fetch(new URL(i.src, l.href))).status))).join(","); } }
   return out; })()`);
 check("app icon", icon.icon === "ok" && icon["apple-touch-icon"] === "ok" && icon.manifest === "ok" && icon.standalone && /^200(,200)+$/.test(icon.icons || ""), JSON.stringify(icon));
+
+fakeLink = true;
+const links = {};
+for (const [tag, w, h, scale, mobile] of [["desk", 1366, 900, 1, false], ["phone", 390, 844, 2, true]]) {
+  await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: scale, mobile });
+  await go("overview"); await go("containers"); await sleep(1500); await shot(`${tag}-links`);
+  links[tag] = await ev(`(() => { const a = [...document.querySelectorAll('#main .card a[href]')];
+    return { hrefs: a.map(x => x.getAttribute('href')), blank: a.every(x => x.target === '_blank' && /noopener/.test(x.rel)),
+      js: /javascript:alert/.test(document.querySelector('#main').textContent) }; })()`);
+}
+fakeLink = false;
+for (const tag of ["desk", "phone"]) check(`container links ${tag}`, JSON.stringify(links[tag].hrefs) === '["https://a.example.com","https://b.example.com"]' && links[tag].blank && links[tag].js, JSON.stringify(links[tag]));
 
 check("no CSP or JS errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 chrome.kill();

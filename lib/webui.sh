@@ -61,15 +61,17 @@ web_sys() {
       load_verdict: (($load | split(" ")[0] | tonumber) / $cores | if . < 0.7 then "normal" elif . < 1 then "busy" else "overloaded" end)}' | web_put system
 }
 web_docker() {
-  local stats limits
+  local stats limits links
   if ! have docker || ! docker info >/dev/null 2>&1; then jq -n '{generated: now | floor, installed: false}' | web_put docker; return; fi
   stats=$(docker stats --no-stream --format '{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}' 2>/dev/null)
   limits=$(docker ps -aq | xargs -r docker inspect -f '{{.Name}} {{.HostConfig.Memory}} {{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}} {{.RestartCount}}' 2>/dev/null)
+  links=$(cf_container_links)
   docker ps -a --format '{{.Names}}\t{{.State}}\t{{.Image}}\t{{.Label "com.docker.compose.project"}}\t{{.Status}}' 2>/dev/null | sort |
-    awk -F'\t' -v s="$stats" -v l="$limits" 'BEGIN { n = split(s, a, "\n"); for (i = 1; i <= n; i++) { split(a[i], f, "\t"); c[f[1]] = f[2]; m = f[3]; sub(/ \/.*/, "", m); u[f[1]] = m }
-        n = split(l, b, "\n"); for (i = 1; i <= n; i++) { split(b[i], g, " "); x = g[1]; sub("^/", "", x); lim[x] = (g[2] > 0) ? sprintf("%d MB", g[2] / 1048576) : "none"; hl[x] = g[3]; rs[x] = g[4] } }
-      { print $1 "\t" $2 "\t" (c[$1] ? c[$1] : "-") "\t" (u[$1] ? u[$1] : "-") "\t" lim[$1] "\t" $3 "\t" ($4 ? $4 : "-") "\t" $5 "\t" (hl[$1] ? hl[$1] : "-") "\t" (rs[$1] ? rs[$1] : 0) }' |
-    WEB_KEEP_ORDER=yes tsv_table NAME STATE CPU MEMORY LIMIT IMAGE PROJECT STATUS HEALTH RESTARTS | jq -c '{generated: now | floor, installed: true, table: .}' | web_put docker
+    awk -F'\t' -v s="$stats" -v l="$limits" -v k="$links" 'BEGIN { n = split(s, a, "\n"); for (i = 1; i <= n; i++) { split(a[i], f, "\t"); c[f[1]] = f[2]; m = f[3]; sub(/ \/.*/, "", m); u[f[1]] = m }
+        n = split(l, b, "\n"); for (i = 1; i <= n; i++) { split(b[i], g, " "); x = g[1]; sub("^/", "", x); lim[x] = (g[2] > 0) ? sprintf("%d MB", g[2] / 1048576) : "none"; hl[x] = g[3]; rs[x] = g[4] }
+        n = split(k, d, "\n"); for (i = 1; i <= n; i++) { split(d[i], e, "\t"); lk[e[1]] = e[2] } }
+      { print $1 "\t" $2 "\t" (c[$1] ? c[$1] : "-") "\t" (u[$1] ? u[$1] : "-") "\t" lim[$1] "\t" $3 "\t" ($4 ? $4 : "-") "\t" $5 "\t" (hl[$1] ? hl[$1] : "-") "\t" (rs[$1] ? rs[$1] : 0) "\t" (lk[$1] ? lk[$1] : "-") }' |
+    WEB_KEEP_ORDER=yes tsv_table NAME STATE CPU MEMORY LIMIT IMAGE PROJECT STATUS HEALTH RESTARTS LINK | jq -c '{generated: now | floor, installed: true, table: .}' | web_put docker
 }
 web_top() {
   ps -eo comm,user:16,pcpu,rss,pid --sort=-pcpu --no-headers | head -n 40 | awk '{ printf "%s\t%s\t%s%%\t%d MB\t%s\n", $1, $2, $3, $4 / 1024, $5 }' |

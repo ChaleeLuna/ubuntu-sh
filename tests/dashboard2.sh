@@ -49,7 +49,7 @@ jq -e '.facts | has("newest_backup") and has("cert_days_min")' $D/maintenance.js
 jq -e '.tables.ssh_now.columns == ["USER", "FROM", "SINCE"] and ([.tables.ssh_now.rows[] | select(.[0] == "t1")] | length >= 1)' $D/security.json >/dev/null \
   && ok "ssh now" || bad "ssh now" "$(jq -c .tables.ssh_now $D/security.json)"
 docker inspect crashy >/dev/null 2>&1 || docker run -d --name crashy --restart on-failure:2 alpine sh -c 'exit 3' >/dev/null 2>&1; sleep 5; web_docker
-jq -e '.table.columns[-2:] == ["HEALTH", "RESTARTS"] and ([.table.rows[] | select(.[0] == "crashy") | .[-1] | tonumber] | .[0] >= 1)' $D/docker.json >/dev/null \
+jq -e '.table.columns[-3:-1] == ["HEALTH", "RESTARTS"] and ([.table.rows[] | select(.[0] == "crashy") | .[-2] | tonumber] | .[0] >= 1)' $D/docker.json >/dev/null \
   && ok "docker health" || bad "docker health" "$(jq -c '.table.columns, [.table.rows[] | select(.[0] == "crashy")]' $D/docker.json)"
 kill $SSHP 2>/dev/null
 

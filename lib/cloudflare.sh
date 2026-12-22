@@ -51,6 +51,30 @@ cf_config() { cf_api GET "$(cf_tunnel_path)/configurations" | jq -c '.config // 
 cf_save_routes() { jq -r '.ingress[]? | select(.hostname) | [.hostname, .service] | @tsv' | awk -F'\t' '!s[$1]++' >"$CF_ROUTES.tmp" && chmod 600 "$CF_ROUTES.tmp" && mv -f "$CF_ROUTES.tmp" "$CF_ROUTES"; }
 cf_routes() { [[ -f $CF_ROUTES ]] && cat "$CF_ROUTES"; return 0; }
 cf_hosts_for_port() { cf_routes | awk -F'\t' -v p="$1" '$2 ~ "^https?://(127\\.0\\.0\\.1|localhost):" p "/?$" { print $1 }'; }
+# "PORT<TAB>HOST" for each published name that ends at a port of this server,
+# directly or through a managed Nginx site that forwards to that port
+cf_port_links() {
+  local h s d f
+  while IFS=$'\t' read -r h s; do
+    if [[ $s =~ ^https?://(127\.0\.0\.1|localhost):${TUNNEL_PORT}/?$ ]]; then
+      s=""
+      for d in $(list_sites); do
+        f="$SITES_DIR/$d.conf"
+        if [[ $(conf_get "$f" TUNNEL) == yes && $(conf_get "$f" TYPE) == proxy && " $d $(conf_get "$f" ALIASES) " == *" $h "* ]]; then s=$(conf_get "$f" TARGET); break; fi
+      done
+    fi
+    [[ $s =~ ^https?://(127\.0\.0\.1|localhost):([0-9]+)/?$ ]] && printf '%s\t%s\n' "${BASH_REMATCH[2]}" "$h"
+  done < <(cf_routes)
+  return 0
+}
+cf_container_links() { # "CONTAINER<TAB>URL URL..." for the running containers a published name leads to
+  local m; m=$(cf_port_links); [[ -n $m ]] || return 0
+  docker_ports | awk -v m="$m" 'BEGIN { n = split(m, a, "\n"); for (i = 1; i <= n; i++) { split(a[i], f, "\t"); h[f[1]] = h[f[1]] " " f[2] } }
+    $3 == "tcp" && ($2 in h) && !p[$4 SUBSEP $2]++ {
+      if (!c[$4]++) order[++k] = $4
+      n = split(h[$2], x, " "); for (i = 1; i <= n; i++) if (!u[$4 SUBSEP x[i]]++) out[$4] = out[$4] (out[$4] == "" ? "" : " ") "https://" x[i] }
+    END { for (i = 1; i <= k; i++) print order[i] "\t" out[order[i]] }'
+}
 # Changes one host only. Rules made in the Cloudflare dashboard stay as they are.
 cf_set_route() { # host [service] ; without a service the route is removed
   local c
