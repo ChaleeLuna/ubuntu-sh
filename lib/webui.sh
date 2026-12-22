@@ -81,6 +81,7 @@ site_via() { # name -> how visitors reach it
   local f="$SITES_DIR/$1.conf" s
   if [[ -f $f ]]; then if [[ $(conf_get "$f" TUNNEL) == yes ]]; then echo "Nginx, Cloudflare"; else echo Nginx; fi; return; fi
   cf_routes | cut -f1 | grep -qxF -- "$1" && { echo Cloudflare; return; }
+  s=$(ts_sites | awk -F'\t' -v h="$1" '$1 == h { print $3; exit }'); [[ -n $s ]] && { echo "$s"; return; }
   s=$(docker_sites | awk -F'\t' -v h="$1" '$1 == h { print $2; exit }')
   if [[ -n $s ]]; then if [[ $s == - ]]; then echo "Docker nginx"; else echo "Docker, Cloudflare"; fi; return; fi
   echo Nginx
@@ -101,7 +102,7 @@ site_facts() { # the tiles of the Websites page, as JSON
 web_net() {
   port_summary | while read -r port p svc e; do printf '%s\t%s\t%s\t%s\n' "$port" "$p" "$svc" "$(exposure_text "$e")"; done |
     WEB_KEEP_ORDER=yes tsv_table PORT PROTOCOL "USED BY" "REACHABLE FROM" | jq -c '{generated: now | floor, table: .}' | web_put ports
-  { if have nginx || [[ -s $CF_ROUTES || -n $(docker_sites) ]]; then LIVE_DIR=$(mktemp -d) && { collect_sites; rm -rf "${LIVE_DIR:?}"; LIVE_DIR=""; }; fi; } |
+  { if have nginx || [[ -s $CF_ROUTES || -n $(docker_sites) || -n $(ts_sites) ]]; then LIVE_DIR=$(mktemp -d) && { collect_sites; rm -rf "${LIVE_DIR:?}"; LIVE_DIR=""; }; fi; } |
     awk '{ print $1 "\t" $2 "\t" $3 "\t" ($4 == "-" ? "-" : $4 " days") "\t" $5 "\t" $6 "\t" $7 }' |
     while IFS=$'\t' read -r d rest; do printf '%s\t%s\t%s\n' "$d" "$rest" "$(site_via "$d")"; done |
     WEB_KEEP_ORDER=yes tsv_table WEBSITE HTTP "ANSWER TIME" CERTIFICATE "REQUESTS/MIN" 4XX 5XX VIA |
@@ -293,8 +294,7 @@ web_config() {
   { have tailscale && tailscale status --json 2>/dev/null | jq -r '([.Self] + [.Peer[]?]) | .[] | [.HostName, (.TailscaleIPs[0] // "-"), (.OS // "-"), (if .Online then "yes" else "no" end)] | join("\t")'; } |
     WEB_KEEP_ORDER=yes tsv_table NAME IP OS ONLINE >"$d/tailscale"
   { cf_routes | sed 's/$/\tserver-manager/'; docker_cf_routes | sed 's/$/\tDocker/'; } | awk -F'\t' '!s[$1]++' | WEB_KEEP_ORDER=yes tsv_table HOSTNAME SERVICE SOURCE >"$d/tunnel"
-  { have tailscale && tailscale serve status --json 2>/dev/null | jq -r '.Web // {} | to_entries[] | (.key | sub(":443$"; "")) as $h | .value.Handlers // {} | to_entries[]
-      | ["https://" + $h + .key, (.value.Proxy // .value.Path // .value.Text // "-")] | @tsv'; } | WEB_KEEP_ORDER=yes tsv_table URL TARGET >"$d/ts_serve"
+  ts_sites_all | cut -f1,2 | WEB_KEEP_ORDER=yes tsv_table URL TARGET >"$d/ts_serve"
   for f in "$d"/*; do [[ -s $f ]] || echo '{"columns":["-"],"rows":[]}' >"$f"; done
   jq -n -c --arg ufw_state "$( { have ufw && ufw status 2>/dev/null | grep -q '^Status: active' && echo active; } || echo inactive)" \
     '{generated: now | floor, facts: {ufw: $ufw_state}, tables: ($ARGS.named | with_entries(select(.value | type == "array")) | map_values(.[0]))}' \

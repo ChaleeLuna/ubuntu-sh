@@ -5,6 +5,7 @@ cd /home/ubuntu || exit 1
 . ./new.sh
 ok(){ echo "ok   $1"; }; bad(){ echo "FAIL $1${2:+: $2}"; }
 id "$WEB_USER" >/dev/null 2>&1 || do_web_install >/dev/null 2>&1
+systemctl stop "$WEB_COLLECT_UNIT"     # it would write the same files every few seconds
 D=$WEB_DIR/data; mkdir -p "$SITES_DIR"
 had_routes=no; [[ -f $CF_ROUTES ]] && { mv "$CF_ROUTES" /root/routes.keep; had_routes=yes; }
 site(){ printf 'ALIASES=\nTYPE=proxy\nTARGET=http://127.0.0.1:3000\nTUNNEL=%s\nENABLED=yes\nSSL=no\n' "$2" >"$SITES_DIR/$1.conf"; }
@@ -39,11 +40,35 @@ jq -e '.tables.tunnel.columns == ["HOSTNAME", "SERVICE", "SOURCE"] and ([.tables
   && ok "tunnel source" || bad "tunnel source" "$(jq -c .tables.tunnel "$C")"
 jq -e '[.tables.sites.rows[] | select(.[0] == "sp-dng.test") | .[1]] == ["in Docker"]' "$C" >/dev/null \
   && ok "docker nginx in sites" || bad "docker nginx in sites" "$(jq -c .tables.sites "$C")"
-jq -e '.tables.ts_serve == {"columns": ["URL", "TARGET"], "rows": [["https://srv.tail1.ts.net/", "http://127.0.0.1:8765"]]}' "$C" >/dev/null \
+jq -e '.tables.ts_serve == {"columns": ["URL", "TARGET"], "rows": [["https://srv.tail1.ts.net", "http://127.0.0.1:8765"]]}' "$C" >/dev/null \
   && ok "tailscale serve" || bad "tailscale serve" "$(jq -c .tables.ts_serve "$C")"
 r=$(site_facts)
 jq -e '.tailscale == "online" and .tailscale_name == "srv.tail1.ts.net"' <<<"$r" >/dev/null && ok "tailscale facts" || bad "tailscale facts" "$r"
 unset -f tailscale
 
+echo "=== websites shared through Tailscale"
+# The dashboard itself on 443, an app with Funnel on 8443, and two plain TCP shares: a web app and PostgreSQL
+tailscale(){ case "$1 $2" in
+  "serve status") echo '{"TCP":{"443":{"HTTPS":true},"8443":{"HTTPS":true},"3000":{"TCPForward":"127.0.0.1:3000"},"5432":{"TCPForward":"127.0.0.1:5432"}},
+    "Web":{"srv.tail1.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:'"$(web_port)"'"}}},"srv.tail1.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3001"}}}},
+    "AllowFunnel":{"srv.tail1.ts.net:8443":true}}' ;;
+  "status --json") echo '{"BackendState":"Running","Self":{"HostName":"srv","DNSName":"srv.tail1.ts.net.","TailscaleIPs":["100.1.2.3"],"OS":"linux","Online":true},"Peer":{}}' ;;
+  "ip -4") echo 100.1.2.3 ;; esac; }
+r=$(ts_sites)
+[[ $r == $'https://srv.tail1.ts.net:8443\thttp://127.0.0.1:3001\tTailscale Funnel\nhttp://srv.tail1.ts.net:3000\t127.0.0.1:3000\tTailscale' ]] \
+  && ok "tailscale sites" || bad "tailscale sites" "$(printf '%q' "$r")"
+r=$(for d in https://srv.tail1.ts.net:8443 http://srv.tail1.ts.net:3000; do printf '%s;' "$(site_via "$d")"; done)
+[[ $r == "Tailscale Funnel;Tailscale;" ]] && ok "tailscale via" || bad "tailscale via" "$r"
+web_net
+jq -e '[.table.rows[] | select(.[0] | test("ts.net")) | [.[0], .[-1]]] == [["https://srv.tail1.ts.net:8443", "Tailscale Funnel"], ["http://srv.tail1.ts.net:3000", "Tailscale"]]' "$D/websites.json" >/dev/null \
+  && ok "tailscale in websites" || bad "tailscale in websites" "$(jq -c '[.table.rows[] | [.[0], .[1], .[-1]]]' "$D/websites.json")"
+web_config
+jq -e '[.tables.ts_serve.rows[] | .[0]] == ["https://srv.tail1.ts.net", "https://srv.tail1.ts.net:8443", "http://srv.tail1.ts.net:3000", "http://srv.tail1.ts.net:5432"]' "$D/config.json" >/dev/null \
+  && ok "tailscale setup table" || bad "tailscale setup table" "$(jq -c .tables.ts_serve "$D/config.json")"
+r=$( rm -f "$CF_ROUTES" "$DOCKER_SITES_CACHE"; touch "$DOCKER_SITES_CACHE"; have(){ case $1 in nginx) return 1 ;; esac; command -v "$1" >/dev/null 2>&1; }; web_net; jq -r '[.table.rows[] | select(.[0] | test("ts.net"))] | length' "$D/websites.json")
+[[ $r == 2 ]] && ok "tailscale only server" || bad "tailscale only server" "$r rows"
+unset -f tailscale
+
 rm -f "$SITES_DIR"/sp-*.test.conf "$CF_ROUTES" "$DOCKER_SITES_CACHE"
 [[ $had_routes == yes ]] && mv /root/routes.keep "$CF_ROUTES"
+systemctl start "$WEB_COLLECT_UNIT"

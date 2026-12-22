@@ -21,6 +21,24 @@ ts_ip()    { tailscale ip -4 2>/dev/null | head -n 1; }
 ts_name()  { ts_json | jq -r '.Self.DNSName // "" | rtrimstr(".")'; }
 ts_shared() { tailscale serve status --json 2>/dev/null | jq -r '.TCP // {} | to_entries[] | select(.value.TCPForward) | .key + " " + (.value.TCPForward | sub(".*:"; ""))'; }  # "PORT TARGETPORT"
 ts_is_shared() { ts_shared | awk '{ print $1 }' | match -x "$1"; }
+# What this server shares through Tailscale: "URL<TAB>TARGET<TAB>VIA" (VIA is "Tailscale" or "Tailscale Funnel").
+# HTTPS shares come from "tailscale serve", plain ports from "tailscale serve --tcp" (the Share menu here)
+ts_sites_all() {
+  have tailscale || return 0
+  local n; n=$(ts_name); n=${n:-$(ts_ip)}; [[ -n $n ]] || return 0
+  tailscale serve status --json 2>/dev/null | jq -r --arg n "$n" '(.AllowFunnel // {}) as $f |
+    ((.Web // {} | to_entries[] | .key as $hp | ($hp | sub(":443$"; "")) as $h | .value.Handlers // {} | to_entries[]
+        | ["https://" + $h + (if .key == "/" then "" else .key end), (.value.Proxy // .value.Path // .value.Text // "-"), (if $f[$hp] then "Tailscale Funnel" else "Tailscale" end)]),
+     (.TCP // {} | to_entries[] | select(.value.TCPForward) | ["http://" + $n + ":" + .key, .value.TCPForward, "Tailscale"])) | @tsv' 2>/dev/null
+  return 0
+}
+ts_sites() { # websites only: not this dashboard, not shared databases or SSH
+  ts_sites_all | awk -F'\t' -v w="$(web_port)" -v s="$(sshd_value port 2>/dev/null)" '
+    $2 ~ ("(127\\.0\\.0\\.1|localhost):" w "/?$") { next }
+    { p = $2; sub(/.*:/, "", p); sub(/\/.*/, "", p) }
+    $3 == "Tailscale" && $1 ~ /^http:/ && (p == "22" || p == s || p == "5432" || p == "3306" || p == "6379" || p == "27017") { next }
+    { print }'
+}
 ts_url()   { local n; n=$(ts_name); printf 'http://%s:%s' "${n:-$(ts_ip)}" "$1"; }
 ts_key_days() { # days until this server must log in again; empty if never
   local e; e=$(ts_json | jq -r '.Self.KeyExpiry // empty')

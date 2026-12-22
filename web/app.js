@@ -156,7 +156,7 @@ const TH_CARD = {
   "Categories": "backup ล่าสุดของแต่ละหมวด ควรไม่เกิน 1 วัน สีแดงคือตั้งเวลาไว้แต่ยังไม่มี backup เลย",
   "Recent backups": "backup 30 ครั้งล่าสุด อยู่ในหมวดไหน ขนาดเท่าไร และสำเร็จหรือไม่",
   "Storage": "backup เก็บไว้ที่ไหน ใช้พื้นที่เท่าไร และเก็บย้อนหลังกี่วัน",
-  "Running websites": "ทุกเว็บที่เจอ ตอบด้วย HTTP code อะไร ตอบเร็วแค่ไหน และเข้ามาทาง Nginx, Cloudflare หรือ Docker กดชื่อเพื่อเปิดเว็บ",
+  "Running websites": "ทุกเว็บที่เจอ ตอบด้วย HTTP code อะไร ตอบเร็วแค่ไหน และเข้ามาทาง Nginx, Cloudflare, Docker หรือ Tailscale กดชื่อเพื่อเปิดเว็บ",
   "Setup": "การตั้งค่าของแต่ละช่องทาง: เว็บใน Nginx โดเมนใน Cloudflare Tunnel และเครื่องกับลิงก์ใน Tailscale",
   "Signed in now": "อุปกรณ์ที่ล็อกอิน dashboard อยู่ตอนนี้ \"Remembered\" คือเลือกให้จำไว้ 30 วัน",
   "Sign-in history": "ประวัติการล็อกอิน รหัสผิด และการถูกบล็อกของ dashboard นี้",
@@ -234,7 +234,11 @@ const linkCell = (v) => {
   return urls.flatMap((u, i) => [i ? " " : "", el("a", { href: u, target: "_blank", rel: "noopener noreferrer", text: u.slice(8) })]);
 };
 
-const siteLink = (v) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(v || "") ? el("a", { href: "https://" + v, target: "_blank", rel: "noopener noreferrer", text: v }) : null;
+// A website cell is a name (opened over HTTPS) or a full http(s) address such as a port shared through Tailscale
+const siteLink = (v) => {
+  const href = /^https?:\/\/[a-z0-9.-]+(:\d+)?(\/[^\s"<>]*)?$/i.test(v || "") ? v : /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(v || "") ? "https://" + v : null;
+  return href ? el("a", { href, target: "_blank", rel: "noopener noreferrer", text: v }) : null;
+};
 
 function table(id, t, opts = {}) {
   const box = el("div", { class: "tbl" });
@@ -412,7 +416,7 @@ const pages = {
         ["Nginx", word(f.nginx), NG[f.nginx] || "", f.nginx === "stopped" ? "bad" : ""],
         ["Cloudflare Tunnel", word(f.tunnel), TU[f.tunnel] || "", f.tunnel === "not connected" ? "bad" : ""],
         ["Tailscale", word(f.tailscale), f.tailscale === "online" ? (f.tailscale_name || "ออนไลน์อยู่") : f.tailscale === "offline" ? "ติดตั้งแล้วแต่ไม่ได้เชื่อมต่อ" : "ไม่ได้ติดตั้ง", f.tailscale === "offline" ? "warn" : ""]]) : "",
-        section("Running websites", w && w.generated, table("websites", w && w.table, { state: 1, pick: 7, site: 0, empty: "No websites found. Websites added in the menu, nginx on this server and nginx or cloudflared in Docker show here." })),
+        section("Running websites", w && w.generated, table("websites", w && w.table, { state: 1, pick: 7, site: 0, empty: "No websites found. Websites added in the menu, nginx on this server, nginx or cloudflared in Docker and ports shared through Tailscale show here." })),
         section("Setup", [c && c.generated, SLOW], segmented("ws-setup", [
           { key: "nginx", label: "Nginx", render: () => it("sites", { pick: 1, site: 0, empty: "No Nginx websites." }) },
           { key: "cloudflare", label: "Cloudflare", render: () => it("tunnel", { pick: 2, site: 0, empty: "No Cloudflare Tunnel routes." }) },

@@ -39,6 +39,11 @@ ws.addEventListener("message", async (e) => {
       const r = await fetch(m.params.request.url.replace(/^http:\/\/localhost/, "http://127.0.0.1"), { headers: { Cookie: cookieHeader } });
       const j = await r.json(); j.generated -= 600;
       send("Fetch.fulfillRequest", { requestId: id, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(j)).toString("base64") });
+    } else if (fakeLink && m.params.request.url.includes("/api/data/websites")) {
+      // a port shared through Tailscale, named by its full address
+      const r = await fetch(m.params.request.url.replace(/^http:\/\/localhost/, "http://127.0.0.1"), { headers: { Cookie: cookieHeader } });
+      const j = await r.json(); j.table.rows.push(["http://srv.tail1.ts.net:3000", "200", "5ms", "-", "-", "-", "-", "Tailscale"]);
+      send("Fetch.fulfillRequest", { requestId: id, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(j)).toString("base64") });
     } else if (fakeLink && m.params.request.url.includes("/api/data/docker")) {
       // two links on the first container, a value that must never become a link on the second
       const r = await fetch(m.params.request.url.replace(/^http:\/\/localhost/, "http://127.0.0.1"), { headers: { Cookie: cookieHeader } });
@@ -55,7 +60,7 @@ const go = async (page) => { await ev(`location.hash = '#${page}'; 1`); await sl
 let cookieHeader = "";
 
 await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable"); await send("Network.enable");
-await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/data/system*" }, { urlPattern: "*/api/data/docker*" }] });
+await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/data/system*" }, { urlPattern: "*/api/data/docker*" }, { urlPattern: "*/api/data/websites*" }] });
 
 const pages = ["overview", "containers", "security", "logs", "network", "websites", "system", "backups", "sessions"];
 for (const [tag, w, h, scale, mobile] of [["desk", 1366, 900, 1, false], ["phone", 390, 844, 2, true]]) {
@@ -247,7 +252,13 @@ for (const [tag, w, h, scale, mobile] of [["desk", 1366, 900, 1, false], ["phone
     return { hrefs: a.map(x => x.getAttribute('href')), blank: a.every(x => x.target === '_blank' && /noopener/.test(x.rel)),
       js: /javascript:alert/.test(document.querySelector('#main').textContent) }; })()`);
 }
+for (const [tag, w, h, scale, mobile] of [["desk", 1366, 900, 1, false], ["phone", 390, 844, 2, true]]) {
+  await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: scale, mobile });
+  await go("websites"); await sleep(1500); await shot(`${tag}-ts-link`);
+  links["ts-" + tag] = await ev(`!!document.querySelector('#main a[href="http://srv.tail1.ts.net:3000"][target="_blank"]')`);
+}
 fakeLink = false;
+for (const tag of ["desk", "phone"]) check(`tailscale link ${tag}`, links["ts-" + tag] === true);
 for (const tag of ["desk", "phone"]) check(`container links ${tag}`, JSON.stringify(links[tag].hrefs) === '["https://a.example.com","https://b.example.com"]' && links[tag].blank && links[tag].js, JSON.stringify(links[tag]));
 
 check("no CSP or JS errors", errors.length === 0, errors.slice(0, 3).join(" | "));
