@@ -173,3 +173,30 @@ jobs:
       - run: sudo server-manager app deploy $1 "\$GITHUB_WORKSPACE"
 EOF
 }
+
+# --- Adopt: a compose project from elsewhere becomes a web app ----------------------
+# The project name stays, so its volumes and networks stay too. Only the folder moves.
+adopt_check() { # name file
+  local n=$1 f d s; f=$(readlink -m -- "$2"); d=$(dirname "$f")
+  valid_app "$n" || { err "'$n' cannot be an app name (a-z, 0-9, - and _)"; return 1; }
+  [[ -f $f ]] || { err "$f does not exist"; return 1; }
+  [[ -e $APPS_DIR/$n ]] && { err "$APPS_DIR/$n exists already"; return 1; }
+  [[ $d == "$APPS_DIR"/* || $d == "$TOOLS_DIR"/* || $d == "$PG_DIR" ]] && { err "This project belongs to server-manager already"; return 1; }
+  for s in / /root /home "${SCAN_DIRS[@]}"; do [[ $d == "$s" ]] && { err "$f is not in a folder of its own. Move it into one first."; return 1; }; done
+  [[ $d =~ ^/home/[^/]+$ ]] && { err "$f is in a home folder. Move it into a folder of its own first."; return 1; }
+  [[ $(compose_file "$d") == "$f" ]] || { err "Rename $(basename "$f") to docker-compose.yml first, so that it is the main file of the folder."; return 1; }
+}
+do_adopt() { # name file
+  local n=$1 src dst=$APPS_DIR/$1
+  adopt_check "$n" "$2" || return 1
+  src=$(dirname "$(readlink -m -- "$2")")
+  info "Stopping $n"; dc_name "$n" stop >/dev/null 2>&1
+  install -d -m 750 "$APPS_DIR" && mv -- "$src" "$dst" || { err "Cannot move $src"; ( cd "$src" && docker compose -p "$n" up -d ); return 1; }
+  chmod o-rwx "$dst"
+  log "Adopted $n from $src"
+  if app_action deploy "$n"; then ok "$n is a web app now: $dst"; return 0; fi
+  err "$n did not start from $dst. Moving it back to $src"
+  dc "$n" stop >/dev/null 2>&1
+  mv -- "$dst" "$src" && ( cd "$src" && docker compose -p "$n" up -d ) || err "Check $src and start the project by hand"
+  return 1
+}

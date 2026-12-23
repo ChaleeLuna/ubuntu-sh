@@ -65,7 +65,7 @@ new_project_name() { # file
   printf '%s' "$n"
 }
 menu_project() { # name file
-  local n=$1 f=$2 c items
+  local n=$1 f=$2 c items v
   if [[ $n == - ]]; then
     ui_yesno "Start project" "$f\n\nThis project was never started. Start it now?" yes || return
     n=$(new_project_name "$f") || return
@@ -75,6 +75,7 @@ menu_project() { # name file
   while [[ $(project_state "$n") != "not created" ]]; do
     items=(start "Start" stop "Stop" restart "Restart" logs "Show logs" status "Show containers")
     [[ -f $f ]] && items+=(update "Apply the file, with new images or a new build" view "Show the compose file")
+    [[ -f $f ]] && items+=(adopt "Adopt into Web Apps (moves the folder to $APPS_DIR/$n)")
     items+=(uninstall "Uninstall")
     c=$(ui_menu "Project: $n" "Status: $(project_state "$n")\n$f" "${items[@]}") || return
     case $c in
@@ -84,6 +85,10 @@ menu_project() { # name file
       status) dc_name "$n" ps -a 2>&1 | ui_text "$n" ;;
       view) ui_text "$f" <"$f" ;;
       uninstall) wizard_uninstall project "$n" ;;
+      adopt)
+        v=$(adopt_check "$n" "$f" 2>&1) || { ui_msg "Cannot adopt" "$(sed 's/\x1b\[[0-9;]*m//g' <<<"$v")"; continue; }
+        ui_type_to_confirm "$(dirname "$f") moves to $APPS_DIR/$n and becomes a web app. Volumes and networks keep their names, so the data stays. Anything else that uses the old folder must change." "$n" || continue
+        run_screen "Adopt $n" do_adopt "$n" "$f" && { menu_app "$n"; return; } ;;
     esac
   done
 }
