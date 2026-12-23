@@ -67,3 +67,73 @@ runner_deploy_access() {
   ensure_deploy_sudoers && usermod -aG "$DEPLOY_GROUP" "$RUNNER_USER" || return 1
   log "$RUNNER_USER may deploy apps"; ok "Workflows on this server may now run: sudo server-manager app deploy NAME \"\$GITHUB_WORKSPACE\""
 }
+
+# --- The standard ---------------------------------------------------------------
+app_cfg() { dc "$1" config --format json 2>/dev/null; }    # resolved, with the override
+app_ports() { app_cfg "$1" | jq -r '.services[].ports[]?.published // empty' 2>/dev/null | sort -un; }
+app_env() { # app key ; the last value in .env, without quotes or CR
+  sed -n "s/^[[:space:]]*$2=//p" "$APPS_DIR/$1/.env" 2>/dev/null | tail -n 1 | tr -d '\r' | sed -E "s/^\"(.*)\"\$/\1/; s/^'(.*)'\$/\1/"
+}
+url_host() { sed -E 's#^[A-Za-z0-9+.-]+://([^@/]*@)?(\[[^]]*\]|[^:/?]+).*#\2#' <<<"$1"; }
+app_shared() { # app ; is one of its ports a website somewhere?
+  local p cf; cf=$(cf_port_links 2>/dev/null | cut -f1)
+  for p in $(app_ports "$1"); do
+    [[ -n $(sites_for_port "$p") ]] && return 0
+    match -x "$p" <<<"$cf" && return 0
+    have tailscale && ts_is_shared "$p" 2>/dev/null && return 0
+  done; return 1
+}
+# One line per rule: STATE<TAB>RULE<TAB>TEXT; STATE is OK, FIX (this tool can fix it)
+# or NOTE (only the app's repository can fix it)
+std_line() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; }
+std_check() { # app
+  local a=$1 d=$APPS_DIR/$1 cfg v p u h
+  if ! cfg=$(app_cfg "$a") || [[ -z $cfg ]]; then std_line NOTE compose "Docker Compose rejects the files. Open Edit compose file to see why."; return 0; fi
+  std_line OK compose "The compose files are valid"
+  v=$(jq -r '.services[] | .ports[]? | select((.host_ip // "0.0.0.0") | test("^(127\\.|::1)") | not) | "127.0.0.1:\(.published // .target):\(.target)"' <<<"$cfg" | paste -sd' ')
+  p=$(app_ports "$a" | paste -sd' ')
+  if [[ -n $v ]]; then std_line NOTE port "Open to the internet, past the firewall. In the repository write: $v"
+  elif [[ -z $p ]]; then std_line NOTE port "Publishes no port. A website needs \"127.0.0.1:\${APP_PORT}:PORT\" in the compose file."
+  else std_line OK port "Only on this server: $p"; fi
+  v=$(app_env "$a" APP_PORT)
+  if [[ -n $v && " $p " == *" $v "* ]]; then std_line OK appport "APP_PORT=$v"
+  elif [[ -n $v ]]; then std_line NOTE appport "APP_PORT=$v in .env, but the app publishes ${p:-nothing}. Use \${APP_PORT} in the compose file."
+  else std_line NOTE appport "Set APP_PORT in .env and use \"127.0.0.1:\${APP_PORT}:PORT\" in the compose file."; fi
+  v=$(jq -r '.services | to_entries[] | select(.value.restart == null and .value.deploy.restart_policy == null) | .key' <<<"$cfg" | paste -sd' ')
+  if [[ -n $v ]]; then std_line FIX restart "Stays off after a reboot: $v. Fix: add restart: unless-stopped"; else std_line OK restart "Starts again after a reboot"; fi
+  v=""
+  for u in $(jq -r '.services | to_entries[] | select((.value.ports // []) | length > 0) | select(.value.healthcheck == null or .value.healthcheck.disable == true) | .key' <<<"$cfg"); do
+    h=$(docker ps -q --filter "label=com.docker.compose.project=$a" --filter "label=com.docker.compose.service=$u" | head -n 1)
+    [[ -n $h && $(docker inspect -f '{{if .State.Health}}yes{{end}}' "$h" 2>/dev/null) == yes ]] || v+=${v:+ }$u
+  done
+  if [[ -n $v ]]; then std_line NOTE health "No health check: $v. In the repository add e.g. healthcheck: test: [\"CMD\", \"wget\", \"-qO-\", \"http://127.0.0.1:PORT/\"]"
+  else std_line OK health "Health checks are set"; fi
+  if [[ -f $d/.env && $(stat -c '%a %U' "$d/.env") == "600 root" ]]; then std_line OK env ".env is private"
+  else std_line FIX env ".env is missing or readable by others. Fix: create it with mode 600"; fi
+  u=$(app_env "$a" DATABASE_URL); h=$(url_host "$u")
+  if [[ -z $u ]]; then std_line OK database "No DATABASE_URL in .env"
+  elif [[ $u != postgres*://* ]]; then std_line OK database "Not PostgreSQL"
+  elif v=$(jq -r '.networks // {} | to_entries[] | (.value.name // .key) | select(test("sm-postgres"))' <<<"$cfg" | head -n 1) && [[ -n $v ]]; then
+    std_line NOTE database "The repository joins the database network $v itself. Remove that network from its compose file, then use Connect and host postgres."
+  elif [[ $h == postgres || $h == "$PG_BOX" ]]; then
+    if pg_app_connected "$a"; then std_line OK database "Connected to PostgreSQL of this server"
+    elif pg_installed; then std_line FIX database "DATABASE_URL uses $h, but the app is not connected. Fix: connect it"
+    else std_line NOTE database "DATABASE_URL uses $h, but PostgreSQL is not installed on this server"; fi
+  else std_line OK database "External database at $h"; fi
+  if [[ -n $(runner_list 2>/dev/null) ]]; then std_line OK deploy "A GitHub Actions runner is installed"
+  else std_line NOTE deploy "No GitHub Actions runner yet. Add one, then use the workflow file of this app."; fi
+  if app_shared "$a"; then std_line OK website "Shared as a website"; else std_line NOTE website "Not shared yet. Use Share as a website."; fi
+}
+std_problems() { std_check "$1" | grep -cv '^OK'; }
+do_std_fix() { # app ; applies every FIX, then starts the app once
+  local a=$1 d=$APPS_DIR/$1 r pg=""; r=$(std_check "$a" | awk -F'\t' '$1 == "FIX" { print $2 }')
+  [[ -n $r ]] || { info "Nothing to fix"; return 0; }
+  if match -x env <<<"$r"; then ( umask 077; touch "$d/.env" ) && chown root:root "$d/.env" && chmod 600 "$d/.env" || return 1; info "Fixed .env"; fi
+  if match -x restart <<<"$r"; then install -d -m 700 "$LIMITS_DIR" && touch "$LIMITS_DIR/$a.restart" || return 1; fi
+  if match -x database <<<"$r"; then pg_join "$a" || return 1; pg=yes; fi
+  if match -x restart <<<"$r" || [[ $pg == yes ]]; then
+    OVERRIDE_PG=${pg:-} write_override "$d" || { rm -f "$LIMITS_DIR/$a.restart"; return 1; }
+  fi
+  log "Fixed the standard of $a: $(paste -sd' ' <<<"$r")"
+  app_action start "$a"
+}

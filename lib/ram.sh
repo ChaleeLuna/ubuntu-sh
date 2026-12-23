@@ -9,6 +9,8 @@
 # ---------------------------------------------------------------------------
 readonly LIMITS_DIR="$CONF_DIR/limits"          # PROJECT.conf: SERVICE=512M
 readonly MEM_OVERRIDE_MARK="# Managed by server-manager: memory limits"
+readonly RESTART_OVERRIDE_MARK="# Managed by server-manager: restart"
+restart_fixed() { [[ -f $LIMITS_DIR/$1.restart ]]; }    # project ; "restart: unless-stopped" for services without a policy
 
 # The projects this tool can limit: "PROJECT<TAB>DIRECTORY<TAB>KIND"
 limit_projects() {
@@ -24,30 +26,34 @@ valid_mem() { [[ $1 =~ ^[1-9][0-9]{0,5}[MG]$ ]] && (( $(to_bytes "$1") >= 335544
 
 # Writes the override from both sources; removes it when neither has anything.
 write_override() { # directory
-  local d=$1 f="$1/compose.override.yml" p main cfg pg=no net="" svc nets m o tmp
+  local d=$1 f="$1/compose.override.yml" p main cfg pg=no rs=no net="" svc nets m o r tmp
   p=$(limit_projects | awk -F'\t' -v d="$d" '$2 == d { print $1 }')
   [[ -n $p ]] || { err "$d is not managed by this tool"; return 1; }
   for o in "$d"/{compose,docker-compose}.override.{yml,yaml}; do
-    if [[ -e $o ]] && ! grep -qsF -e "$PG_OVERRIDE_MARK" -e "$MEM_OVERRIDE_MARK" "$o"; then err "$o was written by hand. Merge it into the compose file first."; return 1; fi
+    if [[ -e $o ]] && ! grep -qsF -e "$PG_OVERRIDE_MARK" -e "$MEM_OVERRIDE_MARK" -e "$RESTART_OVERRIDE_MARK" "$o"; then err "$o was written by hand. Merge it into the compose file first."; return 1; fi
   done
   if [[ $d == "$APPS_DIR/"* ]] && { [[ ${OVERRIDE_PG:-} == yes ]] || { [[ ${OVERRIDE_PG:-} != no ]] && pg_app_connected "$p"; }; }; then pg=yes; net=$(pg_net "$p"); fi
+  restart_fixed "$p" && rs=yes
   main=$(compose_files "$d" base) || return 1
   cfg=$( cd "$d" && COMPOSE_FILE=$main docker compose -p "$p" config --format json ) || return 1
-  if [[ $pg == no && ! -s $LIMITS_DIR/$p.conf ]]; then rm -f "${f:?}"; return 0; fi
+  if [[ $pg == no && $rs == no && ! -s $LIMITS_DIR/$p.conf ]]; then rm -f "${f:?}"; return 0; fi
   tmp=$(mktemp "$d/.override.XXXXXX") || return 1
   {
     [[ $pg == yes ]] && echo "$PG_OVERRIDE_MARK"
+    [[ $rs == yes ]] && echo "$RESTART_OVERRIDE_MARK"
     echo "$MEM_OVERRIDE_MARK"; echo "services:"
-    while IFS=$'\t' read -r svc nets o; do
+    while IFS=$'\t' read -r svc r o nets; do
       m=$(mem_limit_of "$p" "$svc")
-      [[ -n $m || ( $pg == yes && $o == bridge ) ]] || continue
+      [[ $rs == yes && $r == none ]] || r=""
+      [[ -n $m || -n $r || ( $pg == yes && $o == bridge ) ]] || continue
       printf '  "%s":\n' "$svc"
+      [[ -n $r ]] && printf '    restart: unless-stopped\n'
       [[ -n $m ]] && printf '    mem_limit: %s\n    memswap_limit: %s\n' "${m,,}" "$(( $(to_bytes "$m") * 2 / 1048576 ))m"   # up to the same again in swap
       if [[ $pg == yes && $o == bridge ]]; then
         # Naming a network drops the implicit default one, so list the current ones too
         printf '    networks:\n'; for o in $nets "$net"; do printf '      "%s": {}\n' "$o"; done
       fi
-    done < <(jq -r --arg n "$net" '.services | to_entries[] | [.key, ((.value.networks // {"default": null}) | keys | map(select(. != $n)) | join(" ")), (if .value.network_mode == null then "bridge" else "other" end)] | @tsv' <<<"$cfg")
+    done < <(jq -r --arg n "$net" '.services | to_entries[] | [.key, (if .value.restart == null and .value.deploy.restart_policy == null then "none" else "set" end), (if .value.network_mode == null then "bridge" else "other" end), ((.value.networks // {"default": null}) | keys | map(select(. != $n)) | join(" "))] | @tsv' <<<"$cfg")
     [[ $pg == yes ]] && printf 'networks:\n  %s:\n    external: true\n' "$net"
   } >"$tmp"
   [[ -f $f ]] && cp -p "$f" "$f.bak"
