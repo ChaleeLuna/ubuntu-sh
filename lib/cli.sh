@@ -9,7 +9,8 @@ $TITLE $SM_VERSION
   server-manager                      Open the menu
   server-manager live                 Live status
   server-manager app list             List apps
-  server-manager app status APP       Also: logs, start, stop, restart, redeploy
+  server-manager app status APP       Also: logs, start, stop, restart
+  server-manager app deploy APP [DIR] Build and start the newest version (DIR: copy the code from there first)
 
 Administrators only:
   server-manager audit                Security audit
@@ -34,6 +35,17 @@ cli_app() { # runs as root
       [[ $# -eq 2 ]] || { usage >&2; return 2; }
       valid_app "$2" || { err "Invalid app name"; return 2; }
       app_action "$1" "$2" ;;
+    deploy)
+      [[ $# -eq 2 || $# -eq 3 ]] || { usage >&2; return 2; }
+      valid_app "$2" || { err "Invalid app name"; return 2; }
+      if [[ $# -eq 3 ]]; then
+        deploy_source_ok "$3" || { err "Only administrators and the GitHub runner may deploy from a folder"; return 2; }
+        app_exists "$2" || waiting_app "$2" || { err "Unknown app: $2"; return 2; }
+        do_app_deploy "$2" "$3"
+      else
+        app_exists "$2" || { err "Unknown app: $2"; return 2; }
+        do_app_deploy "$2"
+      fi ;;
     *) usage >&2; return 2 ;;
   esac
 }
@@ -44,7 +56,7 @@ menu_deploy() {
     [[ $c == live ]] && { as_root live; continue; }
     a=$c
     while st=$(as_root app list | awk -v a="$a" '$1 == a { $1 = ""; print }')
-      c=$(ui_menu "App: $a" "Status:$st" status "Show containers" logs "Show logs" start "Start" stop "Stop" restart "Restart" redeploy "Pull new image and redeploy"); do
+      c=$(ui_menu "App: $a" "Status:$st" status "Show containers" logs "Show logs" start "Start" stop "Stop" restart "Restart" deploy "Deploy: build and start the newest version"); do
       case $c in
         status|logs) clear; as_root app "$c" "$a" 2>&1 | ui_text "$a: $c" ;;
         stop) ui_yesno "Stop" "Stop $a?" && run_screen "Stop $a" as_root app stop "$a" ;;

@@ -80,6 +80,7 @@ do_runner_add() { # name url token
   [[ -e $d ]] && { err "A runner named $n already exists"; return 1; }
   need_space 1000 "the runner" || return 1
   runner_user || { err "Cannot create user $RUNNER_USER"; return 1; }
+  runner_deploy_access >/dev/null || warn "Workflows cannot run server-manager app deploy yet"
   install -d -m 755 "$RUNNER_DIR" && install -d -m 750 -o "$RUNNER_USER" -g "$RUNNER_USER" "$d" || return 1
   if ! v=$(runner_fetch "$d"); then rm -rf "$d"; return 1; fi
   echo "$v" >"$d/.version"
@@ -147,9 +148,11 @@ menu_runner() { # name
 menu_runners() {
   local c n
   while c=$(ui_menu "GitHub Actions Runners" "Runners on this server: $(runner_list | wc -l). They live in $RUNNER_DIR." \
-      add "Add a runner (name and token, newest version)" runners "Manage a runner: status, start, stop, logs, remove"); do
+      add "Add a runner (name and token, newest version)" runners "Manage a runner: status, start, stop, logs, remove" \
+      access "Let workflows deploy apps (sudo server-manager app deploy)"); do
     case $c in
       add) wizard_runner_add ;;
+      access) run_screen "Workflow access" runner_deploy_access ;;
       runners) n=$(runner_list | while read -r r; do printf '%s\t%s\n' "$r" "$(systemctl is-active "$(runner_unit "$r")" 2>/dev/null)"; done | ui_pick "Runners" "Choose a runner:") && menu_runner "$n" ;;
     esac
   done

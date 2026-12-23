@@ -78,7 +78,7 @@ app_wait_healthy() { # compose project
 }
 app_action() { # action app [tail]
   local a=$2 rc=0
-  case $1 in status|logs|start|stop|restart|redeploy) ;; *) err "Unknown action: $1"; return 2 ;; esac
+  case $1 in status|logs|start|stop|restart|deploy|redeploy) ;; *) err "Unknown action: $1"; return 2 ;; esac
   app_exists "$a" || { err "Unknown app: $a"; return 2; }
   case $1 in
     status) echo "$a: $(project_state "$a")"; dc "$a" ps -a ;;
@@ -90,7 +90,7 @@ app_action() { # action app [tail]
         start)   dc "$a" up -d 8>&- && app_wait_healthy "$a" ;;
         stop)    dc "$a" stop 8>&- ;;
         restart) dc "$a" up -d 8>&- && dc "$a" restart 8>&- && app_wait_healthy "$a" ;;
-        redeploy) dc "$a" pull --ignore-buildable 8>&- && dc "$a" up -d --remove-orphans 8>&- && app_wait_healthy "$a" ;;
+        deploy|redeploy) dc "$a" pull --ignore-buildable 8>&- && dc "$a" up -d --build --remove-orphans 8>&- && app_wait_healthy "$a" ;;
       esac; rc=$?
       exec 8>&-
       log "app $1 $a: exit $rc"
@@ -164,18 +164,18 @@ wizard_add_app() {
     [[ -f $f ]] || { ui_msg "Not found" "$f does not exist."; return; }
     run_screen "Import $n" do_import_app "$n" "$f" || { ui_msg "Check the file" "The app was imported, but Compose reported a problem. Use 'Edit compose file' to fix it."; return; }
   fi
-  ui_yesno "Start" "Start $n now?" yes && run_screen "Start $n" app_action redeploy "$n"
+  ui_yesno "Start" "Start $n now?" yes && run_screen "Start $n" app_action deploy "$n"
 }
 menu_app() { # app ; admin view
   local a=$1 c l f
   while l=$(app_links "$a"); c=$(ui_menu "App: $a" "Status: $(project_state "$a")\nFiles: $(compose_files "$APPS_DIR/$a" | sed 's/:/ + /g')${l:+\nLink: $l}" \
       logs "Show logs" status "Show containers" start "Start" stop "Stop" restart "Restart" \
-      redeploy "Pull new image and redeploy" compose "Edit compose file" env "Edit environment (.env)" \
+      deploy "Deploy: build and start the newest version" compose "Edit compose file" env "Edit environment (.env)" \
       dbtest "Test database connection" remove "Uninstall"); do
     case $c in
       logs|status) clear; app_action "$c" "$a" 2>&1 | ui_text "$a: $c" ;;
       stop) ui_yesno "Stop" "Stop $a?" && run_screen "Stop $a" app_action stop "$a" ;;
-      start|restart|redeploy) run_screen "${c^} $a" app_action "$c" "$a" ;;
+      start|restart|deploy) run_screen "${c^} $a" app_action "$c" "$a" ;;
       compose) f=$(compose_files "$APPS_DIR/$a" base | tr ':' '\n' | sed 's/$/\tcompose file/' | ui_pick "Compose files" "Edit which file?") && edit_app_file "$a" "$f" ;;
       env) edit_app_file "$a" .env ;;
       dbtest) wizard_dbtest "$a" ;;
@@ -187,7 +187,7 @@ docker_login() {
   local r u p
   r=$(ui_input "Registry" "Registry address:" "ghcr.io") && u=$(ui_input "Registry" "Username:") && p=$(ui_password "Registry" "Access token or password:") || return
   [[ $r =~ ^[A-Za-z0-9.:/-]+$ ]] || { ui_msg "Invalid" "Invalid registry."; return; }
-  if r=$(printf '%s' "$p" | docker login "$r" -u "$u" --password-stdin 2>&1); then ui_msg "Registry" "Login saved. Deploy users can now redeploy private images."; else ui_msg "Login failed" "$r"; fi
+  if r=$(printf '%s' "$p" | docker login "$r" -u "$u" --password-stdin 2>&1); then ui_msg "Registry" "Login saved. Deploy users can now deploy private images."; else ui_msg "Login failed" "$r"; fi
 }
 need_docker() {
   have docker && docker info >/dev/null 2>&1 && return 0
@@ -197,7 +197,7 @@ menu_apps() { # the apps themselves
   local c a
   need_docker || return
   while c=$(ui_menu "App Management" "Apps in $APPS_DIR: $(list_apps | wc -l).  Apps of deploy users live here too." \
-      apps "Manage an app: start, stop, logs, redeploy, settings" add "Add an app (from an image or a compose file)" \
+      apps "Manage an app: start, stop, logs, deploy, settings" add "Add an app (from an image or a compose file)" \
       scan "Find compose files elsewhere on this server (start, stop)" updates "New versions of the images in use"); do
     case $c in
       apps) a=$(pick_app) && menu_app "$a" ;;

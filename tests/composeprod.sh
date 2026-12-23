@@ -10,7 +10,7 @@ for a in cp-only cp-both cp-env; do dc "$a" down >/dev/null 2>&1; rm -rf "${APPS
 # Only a prod file
 mkdir -p "$APPS_DIR/cp-only"; printf 'services:\n  web:\n    image: nginx:alpine\n    environment:\n      STAGE: prod\n' >"$APPS_DIR/cp-only/docker-compose.prod.yml"
 [[ $(compose_file "$APPS_DIR/cp-only") == "$APPS_DIR/cp-only/docker-compose.prod.yml" ]] && ok "finds the prod file" || bad "finds the prod file" "$(compose_file "$APPS_DIR/cp-only")"
-list_apps | grep -qx cp-only && ok "listed as an app" || bad "listed as an app"
+grep -qx cp-only <<<"$(list_apps)" && ok "listed as an app" || bad "listed as an app"
 app_action start cp-only >/dev/null 2>&1; [[ $(envof cp-only STAGE) == prod ]] && ok "starts from the prod file" || bad "starts from the prod file" "$(app_action status cp-only 2>&1)"
 
 # Base and prod: prod is layered on top

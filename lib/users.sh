@@ -35,7 +35,7 @@ group_info() { # group
     sudo|admin|wheel) echo "! Full administrator: runs any command as root with sudo (asks for the user's password)." ;;
     docker)           echo "! Controls Docker. Can start a container that mounts the whole disk, so it equals root, without a password." ;;
     lxd|incus-admin|libvirt) echo "! Controls containers or virtual machines; equals root." ;;
-    "$DEPLOY_GROUP")  echo "Deploy users of this tool: start, stop, restart, redeploy and read the logs of the apps in $APPS_DIR, and see Live Status. No root shell, no Docker group." ;;
+    "$DEPLOY_GROUP")  echo "Deploy users of this tool: start, stop, restart, deploy and read the logs of the apps in $APPS_DIR, and see Live Status. No root shell, no Docker group." ;;
     adm)              echo "Reads the system logs in /var/log (auth.log, syslog, nginx). Useful for monitoring; no changes." ;;
     systemd-journal)  echo "Reads the whole system journal (journalctl) of all services." ;;
     www-data)         echo "The web server (Nginx) runs as this group. Members can read website files that belong to it." ;;
@@ -93,16 +93,19 @@ do_add_key() { # user key
     [ -s "$f" ] && [ -n "$(tail -c1 "$f")" ] && echo >>"$f"
     printf "%s\n" "$k" >>"$f" && chmod 600 "$f"' sh "$home"
 }
-do_setup_deploy_role() { # user
+ensure_deploy_sudoers() { # the group and its one sudo rule
   local tmp
-  in_group "$1" sudo && { err "$1 is an administrator. Use a separate account for deploy."; return 1; }
-  [[ -x $BIN_PATH ]] || { err "Install this tool to $BIN_PATH first"; return 1; }
   getent group "$DEPLOY_GROUP" >/dev/null || groupadd --system "$DEPLOY_GROUP" || return 1
-  tmp=$(mktemp)
+  tmp=$(mktemp) || return 1
   printf '# Managed by server-manager. The script itself limits what this group can do.\n%%%s ALL=(root) NOPASSWD: %s\n' \
     "$DEPLOY_GROUP" "$BIN_PATH" >"$tmp"
   visudo -cf "$tmp" >/dev/null || { rm -f "$tmp"; err "sudoers rule was rejected"; return 1; }
   install -o root -g root -m 440 "$tmp" "$DEPLOY_SUDOERS"; rm -f "$tmp"
+}
+do_setup_deploy_role() { # user
+  in_group "$1" sudo && { err "$1 is an administrator. Use a separate account for deploy."; return 1; }
+  [[ -x $BIN_PATH ]] || { err "Install this tool to $BIN_PATH first"; return 1; }
+  ensure_deploy_sudoers || return 1
   usermod -aG "$DEPLOY_GROUP" "$1" || return 1
   if in_group "$1" docker; then gpasswd -d "$1" docker && warn "Removed $1 from the docker group (it equals root)"; fi
   return 0
@@ -161,7 +164,7 @@ wizard_create_user() { # admin|user|deploy
     deploy)
       msg=$(do_setup_deploy_role "$u" 2>&1) || { ui_msg "Error" "$msg"; return; }
       wizard_key "$u"
-      ui_msg "Deploy user ready" "$u can log in with an SSH key and run:\n  server-manager\n\nFrom CI:\n  $(ssh_hint "$u") \"sudo server-manager app redeploy APP\"\n\n$u can control apps and view status, but cannot change configuration." ;;
+      ui_msg "Deploy user ready" "$u can log in with an SSH key and run:\n  server-manager\n\nFrom CI:\n  $(ssh_hint "$u") \"sudo server-manager app deploy APP\"\n\n$u can control apps and view status, but cannot change configuration." ;;
   esac
 }
 menu_users() {
