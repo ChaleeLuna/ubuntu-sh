@@ -34,6 +34,13 @@ do_app_sync $A "$S" >/dev/null 2>&1
 mkdir -p /tmp/wd-src; echo hi >/tmp/wd-src/readme
 if ! do_app_sync $A /tmp/wd-src >/dev/null 2>&1 && [[ -f $D/docker-compose.yml ]]; then ok "no compose refused"; else bad "no compose refused"; fi
 
+# Unknown data folders (the compose file does not resolve): nothing is copied
+B=$APPS_DIR/wd-b; rm -rf "$B" /tmp/wd-srcb; mkdir -p "$B/store" /tmp/wd-srcb
+printf 'services:\n  web:\n    image: nginx:alpine\n    environment:\n      X: ${NEEDED:?set NEEDED}\n    volumes:\n      - ./store:/s\n' >"$B/docker-compose.yml"; echo 1 >"$B/store/x"
+printf 'services:\n  web:\n    image: nginx:alpine\n' >/tmp/wd-srcb/docker-compose.yml
+if ! do_app_sync wd-b /tmp/wd-srcb >/dev/null 2>&1 && [[ -f $B/store/x ]]; then ok "unresolved compose refused"; else bad "unresolved compose refused" "$(ls "$B")"; fi
+rm -rf "$B" /tmp/wd-srcb
+
 # A failed build keeps the old containers
 id1=$(docker ps -q --filter label=com.docker.compose.project=$A)
 printf 'FROM nginx:alpine\nRUN false\n' >"$D/Dockerfile"

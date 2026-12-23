@@ -23,10 +23,10 @@ deploy_source_ok() { # dir
   [[ -d $s && $s =~ ^"$RUNNER_DIR"/[^/]+/_work/. ]]
 }
 # Bind-mount sources inside the folder, relative to it: their data must survive a copy
-bind_paths() { # directory ; resolved with the files found there
-  local d=$1 l; l=$(compose_files "$d" base 2>/dev/null) || return 0
-  ( cd "$d" && COMPOSE_FILE=$l docker compose -p keep config --format json 2>/dev/null ) |
-    jq -r '.services[]?.volumes[]? | select(.type == "bind") | .source' 2>/dev/null |
+bind_paths() { # directory ; resolved with the files found there. Fails if they do not resolve.
+  local d=$1 l cfg; l=$(compose_files "$d" base 2>/dev/null) || return 0
+  cfg=$( cd "$d" && COMPOSE_FILE=$l docker compose -p keep config --format json 2>/dev/null ) || return 1
+  jq -r '.services[]?.volumes[]? | select(.type == "bind") | .source' <<<"$cfg" 2>/dev/null |
     while IFS= read -r p; do [[ $p == "$d"/* ]] && printf '%s\n' "${p#"$d"/}"; done
 }
 webapp_keep_paths() { # app [source]
@@ -39,6 +39,8 @@ do_app_sync() { # app source
   [[ $src != "$d" ]] || { err "The source is the app folder itself"; return 1; }
   compose_file "$src" >/dev/null || { err "$src has no compose file (docker-compose.yml). Nothing was copied."; return 1; }
   have rsync || apt_install rsync || return 1
+  # Without the resolved files the data folders are unknown, and --delete could remove them
+  bind_paths "$d" >/dev/null || { err "The compose files of $a do not resolve (docker compose config fails), so its data folders are unknown. Fix them first. Nothing was copied."; return 1; }
   while IFS= read -r p; do ex+=("--exclude=/$p"); done < <(webapp_keep_paths "$a" "$src")
   install -d -m 750 "$APPS_DIR" "$d" || return 1
   info "Copying $src to $d"
