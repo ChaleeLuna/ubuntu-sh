@@ -149,7 +149,15 @@ wizard_add_app() {
   n=$(ui_input "Add app" "Short name (lowercase letters, digits, - and _):") || return
   valid_app "$n" || { ui_msg "Invalid" "Invalid app name."; return; }
   [[ -e $APPS_DIR/$n ]] && { ui_msg "Exists" "$n already exists."; return; }
-  m=$(ui_menu "Add $n" "How should the app be created?" image "From a Docker image" import "From an existing compose file on this server") || return
+  m=$(ui_menu "Add $n" "How should the app be created?" github "Deployed from GitHub (Actions), recommended" image "From a Docker image" import "From an existing compose file on this server") || return
+  if [[ $m == github ]]; then
+    hp=$(ui_input "Port" "Port on 127.0.0.1 of this server for $n (APP_PORT):" 3000) || return
+    valid_port "$hp" || { ui_msg "Invalid" "Invalid port."; return; }
+    port_in_use "$hp" && { ui_msg "In use" "Port $hp is already in use. Choose another one."; return; }
+    f=no; pg_ready && ui_yesno "Database" "Create a PostgreSQL database and user $n for it?\nDATABASE_URL goes into .env, and the app is connected on its first deploy." yes && f=yes
+    run_screen "Create $n" do_webapp_new "$n" "$hp" "$f" || return
+    menu_app_github "$n"; return
+  fi
   if [[ $m == image ]]; then
     img=$(ui_input "Image" "Image name with tag (ghcr.io/company/app:latest):") || return
     [[ $img =~ ^[A-Za-z0-9][A-Za-z0-9._/:@-]*$ ]] || { ui_msg "Invalid" "Invalid image name."; return; }
@@ -166,23 +174,7 @@ wizard_add_app() {
   fi
   ui_yesno "Start" "Start $n now?" yes && run_screen "Start $n" app_action deploy "$n"
 }
-menu_app() { # app ; admin view
-  local a=$1 c l f
-  while l=$(app_links "$a"); c=$(ui_menu "App: $a" "Status: $(project_state "$a")\nFiles: $(compose_files "$APPS_DIR/$a" | sed 's/:/ + /g')${l:+\nLink: $l}" \
-      logs "Show logs" status "Show containers" start "Start" stop "Stop" restart "Restart" \
-      deploy "Deploy: build and start the newest version" compose "Edit compose file" env "Edit environment (.env)" \
-      dbtest "Test database connection" remove "Uninstall"); do
-    case $c in
-      logs|status) clear; app_action "$c" "$a" 2>&1 | ui_text "$a: $c" ;;
-      stop) ui_yesno "Stop" "Stop $a?" && run_screen "Stop $a" app_action stop "$a" ;;
-      start|restart|deploy) run_screen "${c^} $a" app_action "$c" "$a" ;;
-      compose) f=$(compose_files "$APPS_DIR/$a" base | tr ':' '\n' | sed 's/$/\tcompose file/' | ui_pick "Compose files" "Edit which file?") && edit_app_file "$a" "$f" ;;
-      env) edit_app_file "$a" .env ;;
-      dbtest) wizard_dbtest "$a" ;;
-      remove) wizard_uninstall app "$a" && return ;;
-    esac
-  done
-}
+menu_app() { menu_webapp "$1"; }   # the page of one app is in webapps.sh
 docker_login() {
   local r u p
   r=$(ui_input "Registry" "Registry address:" "ghcr.io") && u=$(ui_input "Registry" "Username:") && p=$(ui_password "Registry" "Access token or password:") || return
@@ -193,30 +185,15 @@ need_docker() {
   have docker && docker info >/dev/null 2>&1 && return 0
   ui_yesno "Docker" "Docker is not running or not installed. Set it up now?" yes && run_screen "Install Docker" do_install_docker
 }
-menu_apps() { # the apps themselves
-  local c a
-  need_docker || return
-  while c=$(ui_menu "App Management" "Apps in $APPS_DIR: $(list_apps | wc -l).  Apps of deploy users live here too." \
-      apps "Manage an app: start, stop, logs, deploy, settings" add "Add an app (from an image or a compose file)" \
-      scan "Find compose files elsewhere on this server (start, stop)" updates "New versions of the images in use"); do
-    case $c in
-      apps) a=$(pick_app) && menu_app "$a" ;;
-      add) wizard_add_app ;;
-      scan) menu_projects ;;
-      updates) menu_image_updates ;;
-    esac
-  done
-}
-menu_docker() { # the engine below the apps
+menu_docker_engine() { # the engine below the apps
   local c
   need_docker || return
-  while c=$(ui_menu "Docker Management" "$(docker ps -q 2>/dev/null | wc -l) containers running. Docker $(docker version -f '{{.Server.Version}}' 2>/dev/null)" \
+  while c=$(ui_menu "Docker engine" "$(docker ps -q 2>/dev/null | wc -l) containers running. Docker $(docker version -f '{{.Server.Version}}' 2>/dev/null)" \
       ps "Show all containers" ports "Show published ports" lazy "Full-screen Docker viewer (lazydocker)" \
       login "Log in to a private registry" upgrade "Install or update Docker" \
-      backup "Backup & restore: volumes and app files (Docker only)" gdrive "Google Drive (rclone) for backups"); do
+      gdrive "Google Drive (rclone) for backups"); do
     case $c in
       lazy) open_lazydocker ;;
-      backup) menu_backup docker ;;
       gdrive) need_backup_setup && menu_gdrive ;;
       login) docker_login ;;
       ps) docker ps -a --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}' | ui_text "Containers" ;;

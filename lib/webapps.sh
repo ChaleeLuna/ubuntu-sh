@@ -200,3 +200,177 @@ do_adopt() { # name file
   mv -- "$dst" "$src" && ( cd "$src" && docker compose -p "$n" up -d ) || err "Check $src and start the project by hand"
   return 1
 }
+
+# --- Menus ------------------------------------------------------------------------
+app_links_all() { # app -> every address its ports are reachable at, on one line
+  local p s f out=()
+  for p in $(app_ports "$1"); do
+    for s in $(sites_for_port "$p"); do
+      f="$SITES_DIR/$s.conf"
+      if [[ $(conf_get "$f" SSL) == yes || $(conf_get "$f" TUNNEL) == yes ]]; then out+=("https://$s"); else out+=("http://$s"); fi
+    done
+    if have tailscale && ts_is_shared "$p" 2>/dev/null; then out+=("$(ts_url "$p")"); fi
+  done
+  # shellcheck disable=SC2207
+  out+=($(app_links "$1"))
+  (( ${#out[@]} )) || return 0
+  printf '%s\n' "${out[@]}" | awk 'NF && !s[$0]++' | paste -sd' '
+}
+webapp_standard_text() {
+  cat <<EOF
+The web app standard
+
+Every web app is the folder $APPS_DIR/NAME. Its compose project is also NAME.
+
+1. Files
+   docker-compose.yml        the main file, from the app's repository
+   docker-compose.prod.yml   optional, applied on top automatically
+   .env                      settings and secrets, mode 600, kept on every deploy
+   compose.override.yml      written by server-manager (memory, database, restart)
+
+2. Port: each web service publishes only on this server:
+     ports: ["127.0.0.1:\${APP_PORT}:3000"]
+   with APP_PORT=3000 (or another free port) in .env. Never 0.0.0.0.
+
+3. Restart: every service has  restart: unless-stopped
+
+4. Health: the web service has a healthcheck, for example
+     healthcheck:
+       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
+
+5. Database: connect the app to PostgreSQL of this server with server-manager,
+   and use host  postgres  in .env:
+     DATABASE_URL=postgres://USER:PASSWORD@postgres:5432/DB
+   The repository's compose files declare no database network of their own.
+
+6. Deploy: GitHub Actions on this server's runner copies the code and builds it:
+     sudo server-manager app deploy NAME "\$GITHUB_WORKSPACE"
+   .env, compose.override.yml and the folders of bind mounts stay as they are.
+
+7. Website: share 127.0.0.1:APP_PORT with Nginx, Cloudflare Tunnel or Tailscale
+   from the app's page.
+
+Check standard on the app's page tests these rules and fixes what it can.
+EOF
+}
+pick_app_port() { # app
+  local p; p=$(app_ports "$1")
+  [[ -n $p ]] || { ui_msg "No port" "$1 publishes no port on this server, so it cannot be a website yet.\n\nIn the repository write  ports: [\"127.0.0.1:\${APP_PORT}:PORT\"]  and set APP_PORT in .env."; return 1; }
+  if [[ $(wc -l <<<"$p") == 1 ]]; then printf '%s' "$p"; else sed 's/$/\tport on 127.0.0.1/' <<<"$p" | ui_pick "Port" "Which port of $1?"; fi
+}
+menu_app_website() { # app
+  local a=$1 c p
+  p=$(pick_app_port "$a") || return
+  while c=$(ui_menu "Website: $a" "Port 127.0.0.1:$p\nNow: $(app_links_all "$a" | sed 's/^$/not shared yet/')" \
+      nginx "Public website with your domain and SSL (Nginx)" cloudflare "Public through Cloudflare Tunnel, no open ports" \
+      tailscale "Private, only your own devices (Tailscale)"); do
+    case $c in
+      nginx) need_nginx && wizard_add_site "127.0.0.1:$p" ;;
+      cloudflare) wizard_cf_add "$p" ;;
+      tailscale) need_tailscale && wizard_ts_share "$p" ;;
+    esac
+  done
+}
+menu_app_database() { # app
+  local a=$1 c items=() d u pw
+  if waiting_app "$a"; then
+    [[ -n $(app_env "$a" DATABASE_URL) ]] && { ui_msg "Database" "$a has a DATABASE_URL in .env already. It is connected on the first deploy."; return; }
+    pg_ready || { ui_msg "Database" "PostgreSQL is not running. Install it in Database Management first."; return; }
+    ui_yesno "Database" "Create database and user $a now? It is connected on the first deploy." yes || return
+    pw=$(random_password)
+    run_screen "Create database $a" do_pg_create "$a" "$a" "$pw" || return
+    printf 'DATABASE_URL=postgres://%s:%s@postgres:5432/%s\n' "$a" "$pw" "$a" >>"$APPS_DIR/$a/.env"; echo PG_CONNECT=yes >"$APPS_DIR/$a/$WAITING_MARK"
+    ui_msg "Database" "DATABASE_URL is in .env of $a."; return
+  fi
+  while items=(); if pg_app_connected "$a"; then items+=(disconnect "Disconnect from PostgreSQL"); else items+=(connect "Connect to PostgreSQL of this server" create "Create a database and user, write DATABASE_URL, connect"); fi
+      c=$(ui_menu "Database: $a" "$(pg_app_connected "$a" && echo "Connected: host postgres, port 5432" || echo "Not connected")" "${items[@]}" test "Test the connection"); do
+    case $c in
+      connect) pg_ready || { ui_msg "Database" "PostgreSQL is not running."; continue; }; run_screen "Connect $a" do_pg_connect_app "$a" ;;
+      disconnect) ui_yesno "Disconnect" "Disconnect $a from PostgreSQL?" && run_screen "Disconnect $a" do_pg_disconnect_app "$a" ;;
+      create)
+        pg_ready || { ui_msg "Database" "PostgreSQL is not running."; continue; }
+        d=$(ui_input "Database" "Name of the new database and user:" "${a//-/_}") || continue
+        [[ $d =~ ^[a-z_][a-z0-9_]{0,30}$ ]] || { ui_msg "Invalid" "Use a-z, 0-9 and _ only."; continue; }
+        u=$d; pw=$(random_password)
+        run_screen "Create database $d" do_pg_create "$d" "$u" "$pw" || continue
+        if [[ -n $(app_env "$a" DATABASE_URL) ]] && ! ui_yesno "DATABASE_URL" "$a has a DATABASE_URL already. Replace it?"; then pg_show_login "$d" "$u" "$pw"; continue; fi
+        sed -i '/^[[:space:]]*DATABASE_URL=/d' "$APPS_DIR/$a/.env"
+        ( umask 077; printf 'DATABASE_URL=postgres://%s:%s@postgres:5432/%s\n' "$u" "$pw" "$d" >>"$APPS_DIR/$a/.env" )
+        run_screen "Connect $a" do_pg_connect_app "$a" ;;
+      test) wizard_dbtest "$a" ;;
+    esac
+  done
+}
+menu_app_github() { # app
+  local a=$1 t
+  t="Put this file in the repository of $a as  .github/workflows/deploy.yml\nEvery push to main then deploys it on this server.\n"
+  [[ -n $(runner_list 2>/dev/null) ]] || t+="\nThere is no GitHub Actions runner on this server yet: add one in GitHub Actions Runners first.\n"
+  id -nG "$RUNNER_USER" 2>/dev/null | grep -qw "$DEPLOY_GROUP" || t+="\nThe runner may not deploy yet: GitHub Actions Runners > Let workflows deploy apps.\n"
+  { printf '%b\n' "$t"; webapp_workflow "$a"; } | ui_text "GitHub Actions deploy: $a"
+  if ui_yesno "Save a copy" "Save the file as $APPS_DIR/$a/deploy.yml.example too?" no; then
+    webapp_workflow "$a" >"$APPS_DIR/$a/deploy.yml.example" && chmod 640 "$APPS_DIR/$a/deploy.yml.example"
+  fi
+}
+menu_std_check() { # app
+  local a=$1 r
+  r=$(std_check "$a")
+  { awk -F'\t' '{ printf "%-5s %-9s %s\n", $1, $2, $3 }' <<<"$r"; echo; echo "FIX = server-manager can fix it.  NOTE = change it in the app's repository."; } | ui_text "Check standard: $a"
+  grep -q '^FIX' <<<"$r" || return 0
+  ui_yesno "Fix" "Fix these now and restart $a once?\n\n$(awk -F'\t' '$1 == "FIX" { print "- " $3 }' <<<"$r")" yes && run_screen "Fix $a" do_std_fix "$a"
+}
+menu_waiting_app() { # app
+  local a=$1 c
+  while waiting_app "$a" && c=$(ui_menu "Web App: $a" "Waiting for its first deploy.\nPort: $(app_env "$a" APP_PORT)   Folder: $APPS_DIR/$a" \
+      github "GitHub Actions deploy: workflow file and runner" env "Edit environment (.env)" database "Database: create, connected on the first deploy" remove "Remove"); do
+    case $c in
+      github) menu_app_github "$a" ;;
+      env) edit_file "$APPS_DIR/$a/.env" ;;
+      database) menu_app_database "$a" ;;
+      remove) ui_type_to_confirm "$APPS_DIR/$a and its .env are deleted. A database stays in PostgreSQL." "$a" && rm -rf "${APPS_DIR:?}/$a" && log "Removed waiting app $a" && return ;;
+    esac
+  done
+}
+menu_webapp() { # app ; every action for one app
+  local a=$1 c l f n
+  waiting_app "$a" && { menu_waiting_app "$a"; return; }
+  n=$(std_problems "$a")
+  while app_exists "$a" && l=$(app_links_all "$a"); c=$(ui_menu "Web App: $a" "Status: $(project_state "$a")      Standard: $([[ $n == 0 ]] && echo OK || echo "$n to check")\nFiles: $(compose_files "$APPS_DIR/$a" | sed 's/:/ + /g')\nPort: $(app_ports "$a" | sed 's/^/127.0.0.1:/' | paste -sd' ')${l:+\nLinks: $l}" \
+      deploy "Deploy: build and start the newest version" logs "Show logs" status "Show containers" start "Start" stop "Stop" restart "Restart" \
+      website "Share as a website (Nginx, Cloudflare, Tailscale)" database "Database: connect, test connection" check "Check standard" \
+      compose "Edit compose file" env "Edit environment (.env)" github "GitHub Actions deploy: workflow file and runner" remove "Uninstall"); do
+    case $c in
+      logs|status) clear; app_action "$c" "$a" 2>&1 | ui_text "$a: $c" ;;
+      stop) ui_yesno "Stop" "Stop $a?" && run_screen "Stop $a" app_action stop "$a" ;;
+      start|restart) run_screen "${c^} $a" app_action "$c" "$a" ;;
+      deploy) run_screen "Deploy $a" do_app_deploy "$a" ;;
+      website) menu_app_website "$a"; n=$(std_problems "$a") ;;
+      database) menu_app_database "$a"; n=$(std_problems "$a") ;;
+      check) menu_std_check "$a"; n=$(std_problems "$a") ;;
+      compose) f=$(compose_files "$APPS_DIR/$a" base | tr ':' '\n' | sed 's/$/\tcompose file/' | ui_pick "Compose files" "Edit which file?") && edit_app_file "$a" "$f"; n=$(std_problems "$a") ;;
+      env) edit_app_file "$a" .env; n=$(std_problems "$a") ;;
+      github) menu_app_github "$a" ;;
+      remove) wizard_uninstall app "$a" && return ;;
+    esac
+  done
+}
+menu_webapps() {
+  local c a
+  need_docker || return
+  while c=$({ for a in $(list_web_apps); do
+        if waiting_app "$a"; then printf '%s\twaiting for first deploy\n' "$a"; else printf '%s\t%-14s %s\n' "$a" "$(project_state "$a")" "$(app_links_all "$a")"; fi
+      done
+      printf '%s\t%s\n' "+add" "Add a web app" "+adopt" "Other compose projects on this server (adopt, start, stop)" \
+        "+updates" "New versions of the images in use" "+backup" "Backup & restore: volumes and app files" \
+        "+docker" "Docker engine: containers, ports, registry login, install/update" "+standard" "The web app standard (what Check standard tests)"
+    } | ui_pick "Web Apps" "$(list_web_apps | wc -l) apps in $APPS_DIR. Choose an app, or an action below."); do
+    case $c in
+      +add) wizard_add_app ;;
+      +adopt) menu_projects ;;
+      +updates) menu_image_updates ;;
+      +backup) menu_backup docker ;;
+      +docker) menu_docker_engine ;;
+      +standard) webapp_standard_text | ui_text "The web app standard" ;;
+      *) menu_webapp "$c" ;;
+    esac
+  done
+}

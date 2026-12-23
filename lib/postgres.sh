@@ -248,7 +248,7 @@ menu_postgres() {
       gdrive) need_backup_setup && menu_gdrive ;;
       bsettings) menu_backup_settings ;;
       connect) d=$(pick_pg_app no "Which app needs the database? Its containers are recreated.") && run_screen "Connect $d" do_pg_connect_app "$d" &&
-          ui_msg "Connected" "$d can now reach the database at  postgres:5432\n\nPut the connection URL into its .env file:\n  App Management > Manage an app > $d > Edit environment" ;;
+          ui_msg "Connected" "$d can now reach the database at  postgres:5432\n\nPut the connection URL into its .env file:\n  Web Apps > $d > Edit environment" ;;
       dbtest) wizard_dbtest ;;
       disconnect) d=$(pick_pg_app yes "Which app should lose database access? Its containers are recreated.") && run_screen "Disconnect $d" do_pg_disconnect_app "$d" ;;
       shell) clear; echo "Type \\q to leave."; docker exec -it -u postgres "$PG_BOX" psql </dev/tty ;;

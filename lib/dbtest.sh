@@ -106,7 +106,7 @@ dbt_run_app() { # app ; DBT_URL in the environment = a pasted URL. Exit 0 ok, 1 
       echo "Fix: use the user that owns $d" ;;
     *)
       dbt_line FAIL "Login" "${msg#fail }"; dbt_line SKIP "Database" "not checked"
-      if [[ $msg == *password* ]]; then echo "Fix: Database Management > New random password for $u, then put it in App Management > $a > Edit environment, and restart $a"
+      if [[ $msg == *password* ]]; then echo "Fix: Database Management > New random password for $u, then put it in Web Apps > $a > Edit environment, and restart $a"
       elif [[ $msg == *"role \"$u\" does not exist"* ]]; then echo "Fix: user $u does not exist. Create it in Database Management > Create database and user"
       elif [[ $msg == *pg_hba* ]]; then echo "Fix: the database does not accept this user from there (pg_hba.conf)"; fi ;;
   esac

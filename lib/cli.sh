@@ -125,14 +125,14 @@ menu_cat_system() { cat_menu "System Settings & Maintenance" "Base settings and 
 menu_main() {
   local c
   while c=$(ui_menu "$TITLE" "Logged in as ${SUDO_USER:-root}$([[ -f /run/reboot-required ]] && echo '   *** REBOOT REQUIRED ***')" \
-      1 "Live Status (CPU, RAM, websites right now)" 2 "App Management" 3 "Docker Management" 4 "Database Management (PostgreSQL)" \
-      5 "Website & Domain Management (Nginx, Cloudflare, Tailscale)" 6 "Network Tests (DNS, speed, route, certificates)" 7 "Port Management" \
-      8 "Security (firewall, updates, scans)" 9 "SSH Management" 10 "User & Group Management" 11 "Monitoring (dashboards, log sizes, services)" \
-      12 "Web Dashboard (read-only, phone and PC)" 13 "Log Viewer (sudo history, logins, errors, network, apps)" 14 "Alerts & Notifications" \
-      15 "Disk Management" 16 "RAM Management" 17 "Performance Optimization" 18 "System Settings & Maintenance" 19 "GitHub Actions Runners"); do
+      1 "Live Status (CPU, RAM, websites right now)" 2 "Web Apps (deploy, websites, databases, Docker)" 3 "Database Management (PostgreSQL)" \
+      4 "Website & Domain Management (Nginx, Cloudflare, Tailscale)" 5 "Network Tests (DNS, speed, route, certificates)" 6 "Port Management" \
+      7 "Security (firewall, updates, scans)" 8 "SSH Management" 9 "User & Group Management" 10 "Monitoring (dashboards, log sizes, services)" \
+      11 "Web Dashboard (read-only, phone and PC)" 12 "Log Viewer (sudo history, logins, errors, network, apps)" 13 "Alerts & Notifications" \
+      14 "Disk Management" 15 "RAM Management" 16 "Performance Optimization" 17 "System Settings & Maintenance" 18 "GitHub Actions Runners"); do
     case $c in
-      1) live_status ;; 2) menu_apps ;; 3) menu_docker ;; 4) menu_postgres ;; 5) menu_cat_web ;; 6) menu_network ;; 7) menu_ports ;; 8) menu_security ;; 9) menu_ssh ;;
-      10) menu_users ;; 11) menu_cat_monitor ;; 12) menu_web ;; 13) menu_logview ;; 14) menu_alerts ;; 15) menu_disk ;; 16) menu_ram ;; 17) menu_optimize ;; 18) menu_cat_system ;; 19) menu_runners ;;
+      1) live_status ;; 2) menu_webapps ;; 3) menu_postgres ;; 4) menu_cat_web ;; 5) menu_network ;; 6) menu_ports ;; 7) menu_security ;; 8) menu_ssh ;;
+      9) menu_users ;; 10) menu_cat_monitor ;; 11) menu_web ;; 12) menu_logview ;; 13) menu_alerts ;; 14) menu_disk ;; 15) menu_ram ;; 16) menu_optimize ;; 17) menu_cat_system ;; 18) menu_runners ;;
     esac
   done
   clear

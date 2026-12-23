@@ -189,7 +189,7 @@ do_update_image() { # container
   local k n; read -r k n <<<"$(image_owner "$1")"
   case $k in
     app) app_action redeploy "$n" ;; tool) do_install_tool "$n" ;; postgres) do_pg_update ;;
-    *) err "$1 was not set up with this tool. Update it from its own folder (docker compose pull && docker compose up -d), or with App Management > Find compose files > Apply."; return 1 ;;
+    *) err "$1 was not set up with this tool. Update it from its own folder (docker compose pull && docker compose up -d), or with Web Apps > Other compose projects > Apply."; return 1 ;;
   esac
 }
 menu_image_updates() {
@@ -236,7 +236,7 @@ do_scan_images() {
     s=$(grype_summary "$ref") || s=""
     if [[ -n $s ]]; then printf '%-48s %8s %6s %7s %8s\n' "${ref:0:48}" $s; else printf '%-48s %s\n' "${ref:0:48}" "could not be scanned"; fi
   done
-  echo; echo "FIXABLE: a newer package fixes it, usually by updating the image (App Management > New versions)."
+  echo; echo "FIXABLE: a newer package fixes it, usually by updating the image (Web Apps > New versions)."
 }
 menu_scan() {
   local c r

@@ -132,7 +132,7 @@ alerts_check() { # runs from the timer; also prints what it found
   # New image versions: checked once a day, each one reported once
   if event_on app_versions && have docker && { [[ ! -f $IMG_CACHE ]] || (( now - $(stat -c %Y "$IMG_CACHE") > 86400 )); }; then
     images_check >/dev/null 2>&1; k=$(images_new_for_alert)
-    [[ -n $k ]] && alert_send "NEW VERSIONS AVAILABLE (App Management > New versions)"$'\n'"$k"
+    [[ -n $k ]] && alert_send "NEW VERSIONS AVAILABLE (Web Apps > New versions)"$'\n'"$k"
   fi
   k=""; event_on sm_version && k=$(update_new_for_alert); [[ -n $k ]] && alert_send "NEW SERVER-MANAGER VERSION $k (System Settings & Maintenance > Updates of server-manager)"
   [[ -n $gone ]] && { alert_send "OK AGAIN"$'\n'"$gone"; log "Resolved: ${gone//$'\n'/ }"; }
