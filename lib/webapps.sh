@@ -137,3 +137,39 @@ do_std_fix() { # app ; applies every FIX, then starts the app once
   log "Fixed the standard of $a: $(paste -sd' ' <<<"$r")"
   app_action start "$a"
 }
+
+# --- New apps that GitHub Actions deploys -----------------------------------------
+list_web_apps() { { list_apps; local d; for d in "$APPS_DIR"/*/; do [[ -f $d$WAITING_MARK ]] && basename "$d"; done; } | sort -u; }
+do_webapp_new() { # app port [yes = create a database and user named like the app]
+  local a=$1 p=$2 d=$APPS_DIR/$1 pw
+  valid_app "$a" || { err "Invalid app name"; return 2; }
+  [[ -e $d ]] && { err "$a already exists"; return 1; }
+  valid_port "$p" || { err "Invalid port"; return 2; }
+  port_in_use "$p" && { err "Port $p is already in use"; return 1; }
+  if [[ ${3:-} == yes ]]; then pg_ready || { err "PostgreSQL is not running"; return 1; }; fi
+  install -d -m 750 "$APPS_DIR" "$d" || return 1
+  ( umask 077; printf '# Settings of %s, kept on every deploy. KEY=value, one per line\nAPP_PORT=%s\n' "$a" "$p" >"$d/.env"; : >"$d/$WAITING_MARK" )
+  if [[ ${3:-} == yes ]]; then
+    pw=$(random_password)
+    do_pg_create "$a" "$a" "$pw" || { rm -rf "${d:?}"; return 1; }
+    printf 'DATABASE_URL=postgres://%s:%s@postgres:5432/%s\n' "$a" "$pw" "$a" >>"$d/.env"
+    echo PG_CONNECT=yes >"$d/$WAITING_MARK"
+    info "Created database and user $a. DATABASE_URL is in .env."
+  fi
+  log "New web app $a on port $p, waiting for its first deploy"
+}
+webapp_workflow() { # app ; the file for .github/workflows/deploy.yml in its repository
+  cat <<EOF
+name: Deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: [self-hosted, linux]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo server-manager app deploy $1 "\$GITHUB_WORKSPACE"
+EOF
+}

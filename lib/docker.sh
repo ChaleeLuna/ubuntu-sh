@@ -114,7 +114,7 @@ compose_warnings() { # resolved configuration as JSON on stdin
 do_create_app() { # name image container_port host_port
   local d="$APPS_DIR/$1"
   install -d -m 750 "$APPS_DIR" "$d"
-  ( umask 077; [[ -f $d/.env ]] || printf '# KEY=value, one per line\n' >"$d/.env" )
+  ( umask 077; [[ -f $d/.env ]] || printf '# KEY=value, one per line\nAPP_PORT=%s\n' "$4" >"$d/.env" )
   cat >"$d/compose.yml" <<EOF
 services:
   app:
@@ -122,7 +122,7 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      - "127.0.0.1:$4:$3"
+      - "127.0.0.1:\${APP_PORT}:$3"
 EOF
   chmod 640 "$d/compose.yml"; check_app_config "$1"
 }
