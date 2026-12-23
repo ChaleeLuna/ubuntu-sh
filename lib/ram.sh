@@ -31,8 +31,8 @@ write_override() { # directory
     if [[ -e $o ]] && ! grep -qsF -e "$PG_OVERRIDE_MARK" -e "$MEM_OVERRIDE_MARK" "$o"; then err "$o was written by hand. Merge it into the compose file first."; return 1; fi
   done
   if [[ $d == "$APPS_DIR/"* ]] && { [[ ${OVERRIDE_PG:-} == yes ]] || { [[ ${OVERRIDE_PG:-} != no ]] && pg_app_connected "$p"; }; }; then pg=yes; net=$(pg_net "$p"); fi
-  main=$(compose_file "$d") || return 1
-  cfg=$( cd "$d" && docker compose -p "$p" -f "$main" config --format json ) || return 1
+  main=$(compose_files "$d" base) || return 1
+  cfg=$( cd "$d" && COMPOSE_FILE=$main docker compose -p "$p" config --format json ) || return 1
   if [[ $pg == no && ! -s $LIMITS_DIR/$p.conf ]]; then rm -f "${f:?}"; return 0; fi
   tmp=$(mktemp "$d/.override.XXXXXX") || return 1
   {
@@ -52,7 +52,7 @@ write_override() { # directory
   } >"$tmp"
   [[ -f $f ]] && cp -p "$f" "$f.bak"
   chmod 640 "$tmp" && mv -f "$tmp" "$f"
-  if ! ( cd "$d" && docker compose -p "$p" config -q ); then
+  if ! ( cd "$d" && COMPOSE_FILE=$(compose_files "$d") docker compose -p "$p" config -q ); then
     if [[ -f $f.bak ]]; then mv -f "$f.bak" "$f"; else rm -f "${f:?}"; fi
     err "Compose rejected the generated settings. Nothing was changed."; return 1
   fi

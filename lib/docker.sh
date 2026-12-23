@@ -23,12 +23,28 @@ do_install_docker() {
   install -d -m 750 "$APPS_DIR" "$TOOLS_DIR"
   systemctl enable --now docker && do_limit_docker_logs
 }
-compose_file() { # directory
-  local f; for f in compose.yml compose.yaml docker-compose.yml docker-compose.yaml; do
-    [[ -f $1/$f ]] && { printf '%s' "$1/$f"; return 0; }
-  done; return 1
+# The compose files of a directory, joined with ":" as COMPOSE_FILE expects:
+# COMPOSE_FILE from its .env if set; else the main file (compose.yml ...) and a
+# production file (docker-compose.prod.yml ...) on top, or either one alone;
+# then the override this tool writes, unless "base" is given.
+compose_files() { # directory [base]
+  local d=$1 f b="" p="" o="" l
+  l=$(sed -n 's/^[[:space:]]*COMPOSE_FILE=//p' "$d/.env" 2>/dev/null | tail -n 1 | tr -d "\"'\r")
+  if [[ -n $l ]]; then
+    [[ ${2:-} != base && -f $d/compose.override.yml && :$l: != *:compose.override.yml:* ]] && l+=:compose.override.yml
+    printf '%s' "$l"; return 0
+  fi
+  for f in compose.yml compose.yaml docker-compose.yml docker-compose.yaml; do [[ -f $d/$f ]] && { b=$f; break; }; done
+  for f in {compose,docker-compose}{.,-}{prod,production}.{yml,yaml}; do [[ -f $d/$f ]] && { p=$f; break; }; done
+  [[ -n $b || -n $p ]] || return 1
+  if [[ ${2:-} != base ]]; then
+    for f in {compose,docker-compose}.override.{yml,yaml}; do [[ -f $d/$f ]] && { o=$f; break; }; done
+  fi
+  l=""; for f in "$b" "$p" "$o"; do [[ -n $f ]] && l+=${l:+:}$f; done
+  printf '%s' "$l"
 }
-dc()      { ( cd "$APPS_DIR/$1" && shift && docker compose -p "$(basename "$PWD")" "$@" ); }
+compose_file() { local l; l=$(compose_files "$1" base) || return 1; printf '%s/%s' "$1" "${l%%:*}"; }   # the main one
+dc()      { ( cd "$APPS_DIR/$1" && shift && COMPOSE_FILE=$(compose_files "$PWD") docker compose -p "$(basename "$PWD")" "$@" ); }
 dc_tool() { ( cd "$TOOLS_DIR/$1" && shift && docker compose -p "sm-$(basename "$PWD")" "$@" ); }
 list_apps() { local d; for d in "$APPS_DIR"/*/; do [[ -d $d ]] && compose_file "${d%/}" >/dev/null && basename "$d"; done; }
 app_exists() { valid_app "$1" && compose_file "$APPS_DIR/$1" >/dev/null; }
@@ -151,8 +167,8 @@ wizard_add_app() {
   ui_yesno "Start" "Start $n now?" yes && run_screen "Start $n" app_action redeploy "$n"
 }
 menu_app() { # app ; admin view
-  local a=$1 c l
-  while l=$(app_links "$a"); c=$(ui_menu "App: $a" "Status: $(project_state "$a")${l:+\nLink: $l}" \
+  local a=$1 c l f
+  while l=$(app_links "$a"); c=$(ui_menu "App: $a" "Status: $(project_state "$a")\nFiles: $(compose_files "$APPS_DIR/$a" | sed 's/:/ + /g')${l:+\nLink: $l}" \
       logs "Show logs" status "Show containers" start "Start" stop "Stop" restart "Restart" \
       redeploy "Pull new image and redeploy" compose "Edit compose file" env "Edit environment (.env)" \
       dbtest "Test database connection" remove "Uninstall"); do
@@ -160,7 +176,7 @@ menu_app() { # app ; admin view
       logs|status) clear; app_action "$c" "$a" 2>&1 | ui_text "$a: $c" ;;
       stop) ui_yesno "Stop" "Stop $a?" && run_screen "Stop $a" app_action stop "$a" ;;
       start|restart|redeploy) run_screen "${c^} $a" app_action "$c" "$a" ;;
-      compose) edit_app_file "$a" "$(basename "$(compose_file "$APPS_DIR/$a")")" ;;
+      compose) f=$(compose_files "$APPS_DIR/$a" base | tr ':' '\n' | sed 's/$/\tcompose file/' | ui_pick "Compose files" "Edit which file?") && edit_app_file "$a" "$f" ;;
       env) edit_app_file "$a" .env ;;
       dbtest) wizard_dbtest "$a" ;;
       remove) wizard_uninstall app "$a" && return ;;
